@@ -1,0 +1,32 @@
+MedRate — Free Public Launch Guide
+====================================
+
+Files included in medrate_launch_kit.zip:
+- med_api.py           (FastAPI backend — runs locally or on Render/Railway)
+- med_finder.html      (Clean mobile-first web app with bottom nav bar)
+- Start_MedRate.bat  (1-click Windows local starter)
+- requirements.txt     (Python packages for cloud deploy)
+- Procfile             (Start command for Render / Railway / Heroku)
+- render.yaml          (1-click Render Blueprint config)
+- README.txt           (Local run instructions)
+
+Step 1: Deploy Backend API (Render — Free Tier)
+1. Upload med_api.py, requirements.txt, Procfile, render.yaml, and
+   medicines_clean.csv (or compressed .gz later) to a GitHub repository.
+2. Go to https://render.com -> New -> Web Service -> Connect that GitHub repo.
+3. Build Command: pip install -r requirements.txt
+4. Start Command: uvicorn med_api:app --host 0.0.0.0 --port $PORT
+5. Click Deploy -> copy your public API URL (e.g. https://medrate-api.onrender.com).
+
+Step 2: Deploy Frontend (Cloudflare Pages / Vercel / GitHub Pages — Free)
+* Note: Since your Netlify credits are paused, use Cloudflare Pages or Vercel.
+1. Rename med_finder.html to index.html inside a small folder.
+2. Drag-and-drop it into Cloudflare Pages (https://pages.cloudflare.com) or
+   deploy via GitHub Pages.
+3. Open your live site -> click "Connect API" -> paste your Render API URL -> Connect.
+
+Step 3: Jan Aushadhi (PMBI) Official Data
+Download the official PMBI product & MRP list PDF from:
+https://www.pmbi.co.in/ProductList.aspx
+Keep only verified generic matches and tag manufacturer as "PMBI Jan Aushadhi"
+so the green "Jan Aushadhi" trust badge highlights automatically in med_finder.html.

@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MedRate — Global Same-Salt Medicine Price Finder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background: #f8fafc; color: #0f172a; }
+    .mono { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col pb-16 sm:pb-0">
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center shadow-sm">
+          <i data-lucide="pill" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="text-sm font-extrabold tracking-tight text-slate-900 leading-tight">MedRate</div>
+          <div id="subTitleText" class="text-[11px] text-slate-500">Global Same-Salt Medicine Price Finder</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span id="modeBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+          <span class="w-2 h-2 rounded-full bg-amber-500"></span> DEMO DATA
+        </span>
+        <select id="countrySelect" aria-label="From country" title="Select your country" class="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <option value="IN">IN · India (₹)</option>
+          <option value="US">US · USA ($)</option>
+          <option value="UK">UK · Britain (£)</option>
+          <option value="CA">CA · Canada (C$)</option>
+          <option value="AU">AU · Australia (A$)</option>
+          <option value="EU">EU · Europe (€)</option>
+        </select>
+        <div id="langToggleGroup" class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+          <button type="button" data-lang="en" class="lang-btn px-2 py-0.5 rounded-md bg-white text-slate-900 shadow-sm">EN</button>
+          <button type="button" data-lang="hi" class="lang-btn px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-900">हिंदी</button>
+          <button type="button" data-lang="bn" class="lang-btn px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-900">বাংলা</button>
+        </div>
+        <button id="openApiModalBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white inline-flex items-center gap-1">
+          <i data-lucide="database" class="w-3.5 h-3.5"></i> <span id="apiBtnLabel">Connect API</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-5 space-y-5">
+    <!-- Search Hero Card -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4">
+      <div class="max-w-2xl">
+        <h1 id="heroTitle" class="text-lg sm:text-2xl font-extrabold tracking-tight text-slate-900">Find the exact same medicine for less — honestly.</h1>
+        <p id="heroSub" class="text-xs sm:text-sm text-slate-500 mt-1">Search by brand, salt, or US/UK name (e.g., <strong>Acetaminophen 650</strong> or typo <strong>paracitamol 650</strong>). Zero commissions, unit-price comparison.</p>
+      </div>
+
+      <form id="searchForm" class="flex flex-col sm:flex-row gap-2">
+        <div class="relative flex-1">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+          <input id="searchInput" type="text" autocomplete="off" placeholder="Type or speak medicine name (e.g., Dolo 650, Acetaminophen 650)..."
+            class="w-full pl-10 pr-12 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
+          <button id="voiceSearchBtn" type="button" title="Speak medicine name" aria-label="Voice search"
+            class="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition">
+            <i data-lucide="mic" class="w-4 h-4"></i>
+          </button>
+          <div id="suggestDropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 z-40 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden max-h-72 overflow-y-auto divide-y divide-slate-100"></div>
+        </div>
+        <button id="searchBtn" type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-sm font-bold text-white shadow-sm transition inline-flex items-center justify-center gap-1.5">
+          <i data-lucide="search" class="w-4 h-4"></i> <span id="searchBtnLabel">Compare Prices</span>
+        </button>
+
+      </form>
+
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span class="text-slate-400 font-semibold mr-1" id="quickLabel">Popular:</span>
+        <button type="button" data-q="Dolo 650 Tablet" class="quick-chip px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 font-semibold text-slate-700 border border-slate-200 transition">Dolo 650</button>
+        <button type="button" data-q="Augmentin 625 Duo Tablet" class="quick-chip px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 font-semibold text-slate-700 border border-slate-200 transition">Augmentin 625</button>
+        <button type="button" data-q="Azithral 500 Tablet" class="quick-chip px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 font-semibold text-slate-700 border border-slate-200 transition">Azithral 500</button>
+        <button type="button" data-q="Pan 40 Tablet" class="quick-chip px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 font-semibold text-slate-700 border border-slate-200 transition">Pan 40</button>
+        <button type="button" data-q="Combiflam Tablet" class="quick-chip px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 font-semibold text-slate-700 border border-slate-200 transition">Combiflam</button>
+        <button type="button" data-q="Acetaminophen 650" class="quick-chip px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold border border-indigo-200 transition">Acetaminophen 650 (US)</button>
+      </div>
+
+      <!-- Compact Smart Tools Strip (desktop/tablet) -->
+      <div class="hidden sm:flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">Tools:</span>
+        <button id="openPasteModalBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold inline-flex items-center gap-1.5 transition">
+          <i data-lucide="clipboard-list" class="w-3.5 h-3.5"></i> Paste Rx / Composition
+        </button>
+        <button id="openAuditModalBtn" type="button" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 font-bold inline-flex items-center gap-1.5 transition">
+          <i data-lucide="receipt" class="w-3.5 h-3.5 text-amber-600"></i> Audit Bill
+        </button>
+        <button id="openCabinetModalBtn" type="button" class="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-bold inline-flex items-center gap-1.5 transition">
+          <i data-lucide="package" class="w-3.5 h-3.5 text-sky-600"></i> Home Cabinet
+        </button>
+      </div>
+    </section>
+
+    <!-- Main Grid: Results + Monthly Bill Tracker -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <!-- Results Column -->
+      <section class="lg:col-span-8 space-y-4">
+        <!-- Exact Salt Summary + Global Travel Box -->
+        <div id="saltSummaryCard" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700" id="matchedLabel">Matched Exact Salt</span>
+                <button id="speakSaltBtn" type="button" title="Read medicine salt aloud for chemist" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold transition">
+                  <i data-lucide="volume-2" class="w-3 h-3"></i> Speak
+                </button>
+              </div>
+              <h2 id="saltTitle" class="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">--</h2>
+              <div id="saltMeta" class="text-xs text-slate-500 mt-0.5">--</div>
+            </div>
+            <div class="text-right">
+              <div class="text-[11px] text-slate-500">Reference Price</div>
+              <div id="refPriceReadout" class="mono text-base font-extrabold text-slate-900">--</div>
+              <div id="refBrandReadout" class="text-[11px] text-slate-500">--</div>
+            </div>
+          </div>
+
+          <!-- Price Fairness Meter + Nearest Generic Pharmacy -->
+          <div id="fairnessBox" class="rounded-xl bg-slate-50 border border-slate-200 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div class="flex-1 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-slate-700 text-[11px]">Price Fairness Score</span>
+                <span id="fairnessLabel" class="font-extrabold text-[11px] text-emerald-700">--</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                <div id="fairnessBar" class="h-full rounded-full bg-emerald-500 transition-all" style="width: 50%"></div>
+              </div>
+            </div>
+            <a id="nearestStoreLink" href="https://www.google.com/maps/search/Jan+Aushadhi+generic+pharmacy+near+me" target="_blank" rel="noopener noreferrer"
+              class="shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-slate-300 text-[11px] font-bold text-slate-700 hover:text-emerald-700 transition">
+              <i data-lucide="map-pin" class="w-3.5 h-3.5 text-emerald-600"></i> Nearest Generic Store
+            </a>
+          </div>
+
+          <!-- Hidden Formulation-Switch Guard -->
+          <div id="formGuardBox" class="hidden rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-[11.5px] text-rose-900 flex items-start gap-2">
+            <i data-lucide="shield-alert" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
+            <span id="formGuardText"></span>
+          </div>
+
+          <div id="globalBox" class="hidden rounded-xl bg-indigo-50/80 border border-indigo-100 p-3 text-xs space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-1">
+              <div class="font-bold text-indigo-900 flex items-center gap-1.5">
+                <i data-lucide="globe" class="w-3.5 h-3.5 text-indigo-600"></i> Global Travel Equivalent Names
+              </div>
+              <span id="fxNoteBadge" class="text-[10px] font-semibold text-indigo-700 bg-white/80 px-2 py-0.5 rounded-full border border-indigo-200">Base: INR (India MRP)</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-indigo-900/90 mt-1">
+              <div id="globCardUS" class="rounded-lg p-1.5"><span class="font-bold text-indigo-700">US / Canada:</span> <span id="globUS">--</span></div>
+              <div id="globCardUK" class="rounded-lg p-1.5"><span class="font-bold text-indigo-700">UK / Australia:</span> <span id="globUK">--</span></div>
+              <div id="globCardEU" class="rounded-lg p-1.5"><span class="font-bold text-indigo-700">Europe:</span> <span id="globEU">--</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Comparison Table -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-extrabold uppercase tracking-wider text-slate-700" id="tableTitle">Exact Same-Salt Alternatives (Lowest ₹ / Unit First)</div>
+            <div class="flex items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
+                <input id="hideOutliersToggle" type="checkbox" checked class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+                Hide outliers
+              </label>
+              <span id="matchCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">0 matches</span>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-50 text-slate-500 border-b border-slate-200 text-[11px]">
+                  <th class="py-2.5 px-3 font-bold">Brand &amp; Manufacturer</th>
+                  <th class="py-2.5 px-2 font-bold">Pack</th>
+                  <th id="thMrp" class="py-2.5 px-2 font-bold text-right">MRP (₹)</th>
+                  <th id="thPpu" class="py-2.5 px-2 font-bold text-right">₹ / Unit</th>
+                  <th class="py-2.5 px-2 font-bold text-right">vs Ref</th>
+                  <th class="py-2.5 px-3 font-bold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="resultsTbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Pharmacist Disclaimer -->
+        <div class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-[11.5px] text-amber-900 flex items-start gap-2">
+          <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+          <span id="safetyText">Always confirm with a licensed pharmacist or doctor before switching brands—especially for antibiotics, SR/ER/XR tablets, or ongoing prescriptions. Prices are reference estimates and should be verified on the strip MRP.</span>
+        </div>
+      </section>
+
+      <!-- Monthly Family Bill Sidebar -->
+      <aside class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 lg:sticky lg:top-20">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="calculator" class="w-4 h-4 text-emerald-600"></i> <span id="billHeading">Monthly Family Bill</span>
+          </h3>
+          <button id="clearBillBtn" type="button" class="text-[11px] font-semibold text-slate-400 hover:text-rose-600">Clear</button>
+        </div>
+
+        <div id="dupSaltBanner" class="hidden rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-[11px] text-rose-800 font-semibold flex items-start gap-1.5">
+          <i data-lucide="alert-octagon" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
+          <span id="dupSaltText"></span>
+        </div>
+
+        <div id="billItemsBox" class="space-y-2 max-h-64 overflow-y-auto pr-1 text-xs">
+          <div class="text-slate-400 text-[11px] py-4 text-center border border-dashed border-slate-200 rounded-xl">
+            Click <strong>+ Bill</strong> on any medicine to calculate monthly &amp; yearly family savings.
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
+          <div class="flex justify-between"><span class="text-slate-500">Current Monthly</span><strong id="billCurrent" class="mono text-slate-800">₹0.00</strong></div>
+          <div class="flex justify-between"><span class="text-slate-500">Lowest Same-Salt</span><strong id="billLowest" class="mono text-emerald-700">₹0.00</strong></div>
+          <div class="border-t border-slate-200 pt-1.5 flex justify-between text-sm">
+            <span class="font-bold text-slate-800">Monthly Savings</span>
+            <strong id="billMonthlySav" class="mono font-extrabold text-emerald-600">₹0.00</strong>
+          </div>
+          <div class="flex justify-between text-xs">
+            <span class="font-semibold text-slate-600">Yearly Savings</span>
+            <strong id="billYearlySav" class="mono font-extrabold text-emerald-700">₹0.00</strong>
+          </div>
+        </div>
+
+        <button id="shareWhatsappBtn" type="button" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="share-2" class="w-4 h-4"></i> Copy "Show to Chemist" List
+        </button>
+        <button id="openPassportBtn" type="button" class="w-full py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold text-indigo-800 inline-flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="plane" class="w-4 h-4 text-indigo-600"></i> Travel Medicine Passport
+        </button>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Pharmacy Bill Audit Modal ("Did I Overpay?") -->
+  <div id="auditModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+        <div>
+          <h3 class="text-sm font-extrabold text-slate-900 flex items-center gap-1.5"><i data-lucide="receipt" class="w-4 h-4 text-amber-600"></i> Pharmacy Bill Audit</h3>
+          <p class="text-[11px] text-slate-500">Check whether you overpaid on a strip you already bought.</p>
+        </div>
+        <button id="closeAuditModalBtn" type="button" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="space-y-2.5 text-xs">
+        <label class="block space-y-1">
+          <span class="font-semibold text-slate-700">Medicine Name</span>
+          <input id="auditMedInput" type="text" placeholder="e.g., Dolo 650" value="Dolo 650" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-slate-900" />
+        </label>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block space-y-1">
+            <span class="font-semibold text-slate-700">Total Paid (INR ₹)</span>
+            <input id="auditPaidInput" type="number" step="0.01" min="0" value="35" class="w-full mono border border-slate-300 rounded-lg px-3 py-2 text-slate-900" />
+          </label>
+          <label class="block space-y-1">
+            <span class="font-semibold text-slate-700">Tablets / Units</span>
+            <input id="auditQtyInput" type="number" min="1" value="15" class="w-full mono border border-slate-300 rounded-lg px-3 py-2 text-slate-900" />
+          </label>
+        </div>
+        <button id="runAuditBtn" type="button" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-xs font-bold text-white transition">Audit My Price</button>
+        <div id="auditResultBox" class="hidden rounded-xl border p-3 text-xs space-y-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Home Medicine Cabinet Modal (Expiry + Duplicate-Buy Stopper) -->
+  <div id="cabinetModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+        <div>
+          <h3 class="text-sm font-extrabold text-slate-900 flex items-center gap-1.5"><i data-lucide="package" class="w-4 h-4 text-sky-600"></i> Home Medicine Cabinet</h3>
+          <p class="text-[11px] text-slate-500">Track strips already at home, expiry dates, and price-drop watch items.</p>
+        </div>
+        <button id="closeCabinetModalBtn" type="button" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
+        <input id="cabNameInput" type="text" placeholder="Medicine name (e.g., Pan 40)" class="sm:col-span-5 border border-slate-300 rounded-lg px-2.5 py-2 text-slate-900" />
+        <input id="cabExpiryInput" type="month" title="Strip expiry month" class="sm:col-span-3 border border-slate-300 rounded-lg px-2 py-2 text-slate-900" />
+        <input id="cabQtyInput" type="number" min="1" value="10" placeholder="Left" class="sm:col-span-2 mono border border-slate-300 rounded-lg px-2 py-2 text-slate-900" />
+        <button id="addCabinetBtn" type="button" class="sm:col-span-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold py-2">Add</button>
+      </div>
+      <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+        <input id="cabWatchInput" type="checkbox" class="rounded border-slate-300 text-emerald-600" />
+        Watch for cheaper generics / NPPA price-drop
+      </label>
+      <div id="cabinetListBox" class="space-y-2 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Travel Medicine Passport Modal -->
+  <div id="passportModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-5 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="text-sm font-extrabold text-slate-900 flex items-center gap-1.5"><i data-lucide="plane" class="w-4 h-4 text-indigo-600"></i> Travel Medicine Passport</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Show this exact INN generic card to foreign pharmacies or customs (always carry original prescription).</p>
+        </div>
+        <button id="closePassportBtn" type="button" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="passportBody" class="space-y-2 text-xs"></div>
+      <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+        <button id="printPassportBtn" type="button" class="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print / Save as PDF</button>
+        <button id="closePassportBtn2" type="button" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paste Prescription Modal -->
+  <div id="pasteModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-slate-900 flex items-center gap-1.5"><i data-lucide="clipboard-list" class="w-4 h-4 text-emerald-600"></i> Paste Prescription List</h3>
+        <button id="closePasteModalBtn" type="button" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="space-y-2 text-xs text-slate-600">
+        <p>Paste brand names <strong>OR strip compositions</strong> (e.g., <em>Paracetamol IP 650mg</em>) separated by commas or new lines to build your <strong>Monthly Family Bill</strong>.</p>
+        <textarea id="pasteRxInput" rows="4" placeholder="Dolo 650&#10;Pan 40&#10;Augmentin 625" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+        <div id="pasteRxStatus" class="text-[11px] text-slate-500">Works in both Demo mode and Live API mode.</div>
+      </div>
+      <div class="flex gap-2">
+        <button id="runPasteRxBtn" type="button" class="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white">Calculate Family Bill</button>
+        <button id="samplePasteRxBtn" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800">Fill Sample</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- API Connection Modal -->
+  <div id="apiModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-slate-900">Connect Local 245,960-Row Python API</h3>
+        <button id="closeApiModalBtn" type="button" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="space-y-3 text-xs text-slate-600">
+        <p>Keep <code class="px-1.5 py-0.5 rounded bg-slate-100 text-emerald-700 font-bold">medicines_clean.csv</code> and <code class="px-1.5 py-0.5 rounded bg-slate-100 text-emerald-700 font-bold">med_api.py</code> in the same folder, run <code class="px-1.5 py-0.5 rounded bg-slate-900 text-white">py med_api.py</code>, then click <strong>Connect</strong>.</p>
+        <label class="block space-y-1">
+          <span class="font-semibold text-slate-700">API Base URL</span>
+          <input id="apiUrlInput" type="text" value="http://127.0.0.1:8000" class="w-full mono border border-slate-300 rounded-lg px-3 py-2 text-slate-900" />
+        </label>
+        <div id="apiStatusText" class="text-[11px] text-slate-500">Currently showing verified built-in demo groups.</div>
+      </div>
+      <div class="flex gap-2">
+        <button id="connectApiBtn" type="button" class="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white">Connect</button>
+        <button id="useDemoBtn" type="button" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800">Use Demo Mode</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sleek Mobile Bottom Navigation Bar -->
+  <nav class="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 grid grid-cols-5 text-[10px] font-bold text-slate-600 shadow-lg">
+    <button id="mobSearchBtn" type="button" class="py-2 flex flex-col items-center gap-0.5 text-emerald-700">
+      <i data-lucide="search" class="w-4 h-4"></i> Search
+    </button>
+    <button id="mobPasteBtn" type="button" class="py-2 flex flex-col items-center gap-0.5">
+      <i data-lucide="clipboard-list" class="w-4 h-4"></i> Paste Rx
+    </button>
+    <button id="mobBillBtn" type="button" class="py-2 flex flex-col items-center gap-0.5">
+      <i data-lucide="calculator" class="w-4 h-4"></i> Bill
+    </button>
+    <button id="mobAuditBtn" type="button" class="py-2 flex flex-col items-center gap-0.5">
+      <i data-lucide="receipt" class="w-4 h-4"></i> Audit
+    </button>
+    <button id="mobCabinetBtn" type="button" class="py-2 flex flex-col items-center gap-0.5">
+      <i data-lucide="package" class="w-4 h-4"></i> Cabinet
+    </button>
+  </nav>
+
+  <div id="toastBox" class="hidden fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-lg"></div>
+
+  <script>
+    // Verified sample rows extracted directly from your cleaned 245,960-row medicines_clean.csv
+    const DEMO_GROUPS = {
+      'dolo 650': {
+        salt_key: 'paracetamol_650mg',
+        salt_display: 'Paracetamol (650mg)',
+        form: 'tablet',
+        release_type: 'normal',
+        total_matches: 514,
+        median_price_per_unit: 1.90,
+        global_equivalents: {
+          us_ca: 'Acetaminophen (e.g., Tylenol / store generic)',
+          uk_au: 'Paracetamol (e.g., Panadol / Calpol)',
+          eu: 'Paracetamol / Doliprane (FR) / Ben-u-ron (DE)'
+        },
+        reference: { brand_name: 'Dolo 650 Tablet', manufacturer: 'Micro Labs Ltd', pack_label: 'strip of 15 tablets', mrp: 34.27, price_per_unit: 2.28 },
+        items: [
+          { brand_name: 'Alice 650mg Tablet', manufacturer: 'Ind Swift Laboratories Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 3.31, price_per_unit: 0.33, savings_per_unit: 1.95, savings_pct: 85.5, outlier_verify_mrp: false },
+          { brand_name: 'Anglopar 650 Tablet', manufacturer: 'Anglo-French Drugs & Industries Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 4.81, price_per_unit: 0.48, savings_per_unit: 1.80, savings_pct: 78.9, outlier_verify_mrp: false },
+          { brand_name: 'Pyremol 650mg Tablet', manufacturer: 'Alembic Pharmaceuticals Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 5.70, price_per_unit: 0.57, savings_per_unit: 1.71, savings_pct: 75.0, outlier_verify_mrp: false },
+          { brand_name: 'Paranir 650mg Tablet', manufacturer: 'Nirlife Healthcare', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 5.67, price_per_unit: 0.57, savings_per_unit: 1.71, savings_pct: 75.0, outlier_verify_mrp: false },
+          { brand_name: 'Parapil 650mg Tablet', manufacturer: 'Psychotropics India Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 6.25, price_per_unit: 0.62, savings_per_unit: 1.66, savings_pct: 72.8, outlier_verify_mrp: false },
+          { brand_name: 'Dolo 650 Tablet', manufacturer: 'Micro Labs Ltd', pack_size: 15, pack_label: 'strip of 15 tablets', mrp: 34.27, price_per_unit: 2.28, savings_per_unit: 0.00, savings_pct: 0.0, outlier_verify_mrp: false }
+        ]
+      },
+      'augmentin 625': {
+        salt_key: 'amoxycillin_500mg+clavulanic_acid_125mg',
+        salt_display: 'Amoxycillin (500mg) + Clavulanic Acid (125mg)',
+        form: 'tablet',
+        release_type: 'normal',
+        total_matches: 2546,
+        median_price_per_unit: 20.20,
+        global_equivalents: {
+          us_ca: 'Amoxicillin / Clavulanate (Rx required)',
+          uk_au: 'Co-amoxiclav (Rx required)',
+          eu: 'Amoxicillin / Clavulanic Acid (Rx required)'
+        },
+        reference: { brand_name: 'Augmentin 625 Duo Tablet', manufacturer: 'Glaxo SmithKline Pharmaceuticals Ltd', pack_label: 'strip of 10 tablets', mrp: 223.42, price_per_unit: 22.34 },
+        items: [
+          { brand_name: 'Apcil Tablet', manufacturer: 'Juggat Pharma', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 6.98, price_per_unit: 0.70, savings_per_unit: 21.64, savings_pct: 96.9, outlier_verify_mrp: true },
+          { brand_name: 'Advaller 500mg/125mg Tablet', manufacturer: 'Brooks Pharmaceuticals', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 29.76, price_per_unit: 2.98, savings_per_unit: 19.36, savings_pct: 86.7, outlier_verify_mrp: false },
+          { brand_name: 'Redtab 500mg/125mg Tablet', manufacturer: 'Unicorn India', pack_size: 6, pack_label: 'strip of 6 tablets', mrp: 18.00, price_per_unit: 3.00, savings_per_unit: 19.34, savings_pct: 86.6, outlier_verify_mrp: false },
+          { brand_name: 'Aeroclav 500mg/125mg Tablet', manufacturer: 'Aerochem Neutron', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 31.00, price_per_unit: 3.10, savings_per_unit: 19.24, savings_pct: 86.1, outlier_verify_mrp: false },
+          { brand_name: 'Augmentin 625 Duo Tablet', manufacturer: 'Glaxo SmithKline Pharmaceuticals Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 223.42, price_per_unit: 22.34, savings_per_unit: 0.00, savings_pct: 0.0, outlier_verify_mrp: false }
+        ]
+      },
+      'azithral 500': {
+        salt_key: 'azithromycin_500mg',
+        salt_display: 'Azithromycin (500mg)',
+        form: 'tablet',
+        release_type: 'normal',
+        total_matches: 1916,
+        median_price_per_unit: 22.33,
+        global_equivalents: {
+          us_ca: 'Azithromycin (e.g., Z-Pak, Rx)',
+          uk_au: 'Azithromycin (Rx)',
+          eu: 'Azithromycin (Rx)'
+        },
+        reference: { brand_name: 'Azithral 500 Tablet', manufacturer: 'Alembic Pharmaceuticals Ltd', pack_label: 'strip of 5 tablets', mrp: 132.36, price_per_unit: 26.47 },
+        items: [
+          { brand_name: 'TN 500 Tablet', manufacturer: 'Vhb Life Sciences Inc', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 11.02, price_per_unit: 1.10, savings_per_unit: 25.37, savings_pct: 95.8, outlier_verify_mrp: true },
+          { brand_name: 'Azista 500mg Tablet', manufacturer: 'Akesiss Pharma Pvt Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 19.80, price_per_unit: 1.98, savings_per_unit: 24.49, savings_pct: 92.5, outlier_verify_mrp: true },
+          { brand_name: 'Pezith 500mg Tablet', manufacturer: 'Penam Pharmaceuticals Pvt Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 20.80, price_per_unit: 2.08, savings_per_unit: 24.39, savings_pct: 92.1, outlier_verify_mrp: true },
+          { brand_name: 'Azithral 500 Tablet', manufacturer: 'Alembic Pharmaceuticals Ltd', pack_size: 5, pack_label: 'strip of 5 tablets', mrp: 132.36, price_per_unit: 26.47, savings_per_unit: 0.00, savings_pct: 0.0, outlier_verify_mrp: false }
+        ]
+      },
+      'pan 40': {
+        salt_key: 'pantoprazole_40mg',
+        salt_display: 'Pantoprazole (40mg)',
+        form: 'tablet',
+        release_type: 'normal',
+        total_matches: 1838,
+        median_price_per_unit: 5.80,
+        global_equivalents: {
+          us_ca: 'Pantoprazole (e.g., Protonix, Rx)',
+          uk_au: 'Pantoprazole (Rx)',
+          eu: 'Pantoprazole (e.g., Pantoloc)'
+        },
+        reference: { brand_name: 'PAN 40 Tablet', manufacturer: 'Alkem Laboratories Ltd', pack_label: 'strip of 15 tablets', mrp: 155.00, price_per_unit: 10.33 },
+        items: [
+          { brand_name: 'Pds 40mg Tablet', manufacturer: 'Agron Remedies Pvt Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 7.36, price_per_unit: 0.74, savings_per_unit: 9.59, savings_pct: 92.8, outlier_verify_mrp: false },
+          { brand_name: 'Pantonec 40mg Tablet', manufacturer: 'Nectar Remedies Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 7.50, price_per_unit: 0.75, savings_per_unit: 9.58, savings_pct: 92.7, outlier_verify_mrp: false },
+          { brand_name: 'Pantopraz 40mg Tablet', manufacturer: 'Khandelwal Laboratories Pvt Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 8.75, price_per_unit: 0.88, savings_per_unit: 9.45, savings_pct: 91.5, outlier_verify_mrp: false },
+          { brand_name: 'Pansalve 40mg Tablet', manufacturer: 'Emcure Pharmaceuticals Ltd', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 9.25, price_per_unit: 0.93, savings_per_unit: 9.40, savings_pct: 91.0, outlier_verify_mrp: false },
+          { brand_name: 'PAN 40 Tablet', manufacturer: 'Alkem Laboratories Ltd', pack_size: 15, pack_label: 'strip of 15 tablets', mrp: 155.00, price_per_unit: 10.33, savings_per_unit: 0.00, savings_pct: 0.0, outlier_verify_mrp: false }
+        ]
+      },
+      'combiflam': {
+        salt_key: 'ibuprofen_400mg+paracetamol_325mg',
+        salt_display: 'Ibuprofen (400mg) + Paracetamol (325mg)',
+        form: 'tablet',
+        release_type: 'normal',
+        total_matches: 149,
+        median_price_per_unit: 1.50,
+        global_equivalents: {
+          us_ca: 'Ibuprofen + Acetaminophen combo',
+          uk_au: 'Ibuprofen + Paracetamol (e.g., Nuromol)',
+          eu: 'Ibuprofen + Paracetamol combo'
+        },
+        reference: { brand_name: 'Combiflam Tablet', manufacturer: 'Sanofi India Ltd', pack_label: 'strip of 20 tablets', mrp: 46.00, price_per_unit: 2.30 },
+        items: [
+          { brand_name: 'Ibunij 400 mg/325 mg Tablet', manufacturer: 'Nijjer Pharmaceuticals', pack_size: 10, pack_label: 'strip of 10 tablets', mrp: 2.80, price_per_unit: 0.28, savings_per_unit: 2.02, savings_pct: 87.8, outlier_verify_mrp: false },
+          { brand_name: 'Combiflam Tablet', manufacturer: 'Sanofi India Ltd', pack_size: 20, pack_label: 'strip of 20 tablets', mrp: 46.00, price_per_unit: 2.30, savings_per_unit: 0.00, savings_pct: 0.0, outlier_verify_mrp: false }
+        ]
+      }
+    };
+
+    const I18N = {
+      en: {
+        subTitle: 'Global Same-Salt Medicine Price Finder',
+        heroTitle: 'Find the exact same medicine for less — honestly.',
+        searchBtn: 'Compare Prices',
+        matchedLabel: 'Matched Exact Salt',
+        tableTitle: 'Exact Same-Salt Alternatives (Lowest ₹ / Unit First)',
+        billHeading: 'Monthly Family Bill',
+        safety: 'Always confirm with a licensed pharmacist or doctor before switching brands—especially for antibiotics, SR/ER/XR tablets, or ongoing prescriptions. Prices are reference estimates and should be verified on the strip MRP.'
+      },
+      hi: {
+        subTitle: 'विश्वव्यापी समान-सॉल्ट दवा मूल्य खोजक',
+        heroTitle: 'वही सटीक दवा, कम दाम में — बिना किसी कमीशन के।',
+        searchBtn: 'कीमत तुलना करें',
+        matchedLabel: 'समान सॉल्ट मिला',
+        tableTitle: 'समान सॉल्ट विकल्प (सबसे सस्ता ₹ / गोली पहले)',
+        billHeading: 'मासिक पारिवारिक दवा बिल',
+        safety: 'ब्रांड बदलने से पहले हमेशा फार्मासिस्ट या डॉक्टर से सलाह लें — विशेषकर एंटीबायोटिक और SR/ER/XR दवाओं के लिए।'
+      },
+      bn: {
+        subTitle: 'একই সল্টের ওষুধের দাম তুলনা করুন',
+        heroTitle: 'একই ওষুধ, কম দামে — কোনো কমিশন ছাড়াই।',
+        searchBtn: 'দাম তুলনা করুন',
+        matchedLabel: 'একই সল্ট পাওয়া গেছে',
+        tableTitle: 'একই সল্টের বিকল্প (সবচেয়ে কম ₹ / ট্যাবলেট আগে)',
+        billHeading: 'মাসিক পরিবারের ওষুধের বিল',
+        safety: 'ব্র্যান্ড বদলানোর আগে অবশ্যই ফার্মাসিস্ট বা ডাক্তারের পরামর্শ নিন — বিশেষ করে অ্যান্টিবায়োটিক ও SR/ER/XR ট্যাবলেটের ক্ষেত্রে।'
+      },
+      es: {
+        subTitle: 'Buscador global de medicamentos con el mismo principio activo',
+        heroTitle: 'Encuentra exactamente el mismo medicamento por menos — con transparencia.',
+        searchBtn: 'Comparar precios',
+        matchedLabel: 'Principio activo exacto',
+        tableTitle: 'Alternativas exactas (menor precio por unidad primero)',
+        billHeading: 'Gasto mensual familiar',
+        safety: 'Confirma siempre con un farmacéutico o médico antes de cambiar de marca, especialmente antibióticos o tabletas SR/ER/XR.'
+      },
+      fr: {
+        subTitle: 'Comparateur mondial de médicaments au même principe actif',
+        heroTitle: 'Trouvez exactement le même médicament moins cher — en toute transparence.',
+        searchBtn: 'Comparer les prix',
+        matchedLabel: 'Principe actif exact',
+        tableTitle: 'Alternatives exactes (prix unitaire le plus bas d’abord)',
+        billHeading: 'Budget mensuel familial',
+        safety: 'Vérifiez toujours auprès d’un pharmacien ou d’un médecin avant de changer de marque, surtout pour les antibiotiques ou les comprimés LP/SR/ER.'
+      },
+      de: {
+        subTitle: 'Weltweiter Preisvergleich für wirkstoffgleiche Medikamente',
+        heroTitle: 'Das exakt gleiche Medikament günstiger finden — ehrlich verglichen.',
+        searchBtn: 'Preise vergleichen',
+        matchedLabel: 'Exakter Wirkstoff',
+        tableTitle: 'Wirkstoffgleiche Alternativen (niedrigster Stückpreis zuerst)',
+        billHeading: 'Monatliche Familienrechnung',
+        safety: 'Vor einem Markenwechsel immer Apotheker oder Arzt fragen — besonders bei Antibiotika oder Retard-/SR/ER-Tabletten.'
+      }
+    };
+
+    // Approximate reference FX rates (1 INR -> target currency) for quick global comparison
+    const LANG_LABELS = { en: 'EN', hi: 'हिंदी', bn: 'বাংলা', es: 'ES', fr: 'FR', de: 'DE' };
+    const COUNTRIES = {
+      IN: { code: 'IN', label: 'India', symbol: '₹', rate: 1, curr: 'INR', card: null, langs: ['en', 'hi', 'bn'] },
+      US: { code: 'US', label: 'USA', symbol: '$', rate: 1 / 84.5, curr: 'USD', card: 'globCardUS', langs: ['en', 'es'] },
+      UK: { code: 'UK', label: 'UK', symbol: '£', rate: 1 / 107.0, curr: 'GBP', card: 'globCardUK', langs: ['en'] },
+      CA: { code: 'CA', label: 'Canada', symbol: 'C$', rate: 1 / 60.5, curr: 'CAD', card: 'globCardUS', langs: ['en', 'fr'] },
+      AU: { code: 'AU', label: 'Australia', symbol: 'A$', rate: 1 / 54.0, curr: 'AUD', card: 'globCardUK', langs: ['en'] },
+      EU: { code: 'EU', label: 'Europe', symbol: '€', rate: 1 / 90.0, curr: 'EUR', card: 'globCardEU', langs: ['en', 'fr', 'de', 'es'] }
+    };
+
+    function isLiveUS() {
+      return state.apiMode && state.country === 'US' && state.usLoaded > 0;
+    }
+
+    function fmtMoney(amount, decimals = 2, sourceCurrency = null) {
+      const srcCurr = sourceCurrency || (state.currentData && state.currentData.currency) || 'INR';
+      const c = COUNTRIES[state.country] || COUNTRIES.IN;
+      // Real US Medicaid NADAC prices are already in USD — never multiply by INR->USD rate!
+      if (srcCurr === 'USD' && c.code === 'US') {
+        const val = Number(amount || 0);
+        const d = (val > 0 && val < 0.1) ? 4 : (val < 1 ? 3 : decimals);
+        return `$${val.toFixed(d)}`;
+      }
+      const val = Number(amount || 0) * c.rate;
+      const d = (c.code !== 'IN' && val > 0 && val < 0.05) ? 3 : decimals;
+      return `${c.symbol}${val.toFixed(d)}`;
+    }
+
+    function applyCountry(code) {
+      state.country = COUNTRIES[code] ? code : 'IN';
+      const c = COUNTRIES[state.country];
+      const thMrp = document.getElementById('thMrp');
+      const thPpu = document.getElementById('thPpu');
+      if (thMrp) thMrp.textContent = `MRP (${c.symbol})`;
+      if (thPpu) thPpu.textContent = `${c.symbol} / Unit`;
+      const fxBadge = document.getElementById('fxNoteBadge');
+      if (fxBadge) {
+        if (isLiveUS()) {
+          fxBadge.textContent = 'LIVE: Real US Medicaid NADAC (USD)';
+        } else if (c.code === 'IN') {
+          fxBadge.textContent = 'Base: INR (India MRP)';
+        } else {
+          fxBadge.textContent = `Converted from India MRP to ${c.curr} (approx. FX)`;
+        }
+      }
+      ['globCardUS', 'globCardUK', 'globCardEU'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.className = (c.card === id)
+          ? 'rounded-lg p-1.5 bg-white ring-1 ring-indigo-300 shadow-sm'
+          : 'rounded-lg p-1.5';
+      });
+      // Update language toggle buttons based on selected country
+      const langGroup = document.getElementById('langToggleGroup');
+      if (langGroup && c.langs) {
+        langGroup.innerHTML = c.langs.map((lc) =>
+          `<button type="button" data-lang="${lc}" class="lang-btn px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-900">${LANG_LABELS[lc] || lc.toUpperCase()}</button>`
+        ).join('');
+        langGroup.querySelectorAll('.lang-btn').forEach((btn) => {
+          btn.addEventListener('click', () => applyLang(btn.dataset.lang));
+        });
+        const activeLang = c.langs.includes(state.lang) ? state.lang : c.langs[0];
+        applyLang(activeLang);
+      }
+      if (state.currentData) renderResults(state.currentData);
+      renderBill();
+    }
+
+    const KNOWN_MFG = [
+      'cipla', 'sun pharm', 'dr. reddy', 'dr reddy', 'alembic', 'alkem', 'glenmark',
+      'lupin', 'zydus', 'torrent', 'abbott', 'glaxo', 'gsk', 'sanofi', 'pfizer',
+      'micro labs', 'mankind', 'intas', 'emcure', 'macleods', 'biocon', 'usv',
+      'ipca', 'hetero', 'aurobindo', 'wockhardt', 'cadila', 'alkem', 'intas'
+    ];
+
+    function getTrustBadge(it, releaseType) {
+      const m = (it.manufacturer || '').toLowerCase();
+      const b = (it.brand_name || '').toLowerCase();
+      const badges = [];
+      if (m.includes('jan aushadhi') || m.includes('pmbi') || b.includes('jan aushadhi')) {
+        badges.push('<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">Jan Aushadhi</span>');
+      } else if (KNOWN_MFG.some((k) => m.includes(k))) {
+        badges.push('<span class="ml-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[9px] font-bold">Known Mfg</span>');
+      }
+      if (releaseType && releaseType !== 'normal') {
+        badges.push(`<span class="ml-1 px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-bold">${releaseType.toUpperCase()}</span>`);
+      }
+      if (it.outlier_verify_mrp) {
+        badges.push('<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">Verify MRP</span>');
+      }
+      return badges.join('');
+    }
+
+    const state = {
+      apiMode: false,
+      apiUrl: 'http://127.0.0.1:8000',
+      inLoaded: 0,
+      usLoaded: 0,
+      country: 'IN',
+      lang: 'en',
+      hideOutliers: true,
+      currentData: null,
+      visibleItems: [],
+      bill: []
+    };
+
+    function toast(msg) {
+      const el = document.getElementById('toastBox');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function applyLang(lang) {
+      state.lang = lang;
+      const t = I18N[lang] || I18N.en;
+      document.getElementById('subTitleText').textContent = t.subTitle;
+      document.getElementById('heroTitle').textContent = t.heroTitle;
+      document.getElementById('searchBtnLabel').textContent = t.searchBtn;
+      document.getElementById('matchedLabel').textContent = t.matchedLabel;
+      document.getElementById('tableTitle').textContent = t.tableTitle;
+      document.getElementById('billHeading').textContent = t.billHeading;
+      document.getElementById('safetyText').textContent = t.safety;
+      document.querySelectorAll('.lang-btn').forEach((b) => {
+        b.className = b.dataset.lang === lang
+          ? 'lang-btn px-2 py-0.5 rounded-md bg-white text-slate-900 shadow-sm'
+          : 'lang-btn px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-900';
+      });
+    }
+
+    function lookupDemo(query) {
+      const q = query.toLowerCase().trim();
+      if (q.includes('acetaminophen') || q.includes('paracit') || q.includes('paracet') || q.includes('dolo') || q.includes('tylenol') || q.includes('panadol')) {
+        return DEMO_GROUPS['dolo 650'];
+      }
+      if (q.includes('augment') || q.includes('amox')) return DEMO_GROUPS['augmentin 625'];
+      if (q.includes('azith')) return DEMO_GROUPS['azithral 500'];
+      if (q.includes('pan') || q.includes('panto')) return DEMO_GROUPS['pan 40'];
+      if (q.includes('combi') || q.includes('ibu')) return DEMO_GROUPS['combiflam'];
+      return DEMO_GROUPS['dolo 650'];
+    }
+
+    function renderResults(data) {
+      state.currentData = data;
+      document.getElementById('saltTitle').textContent = data.salt_display;
+      const srcLabel = data.data_source ? ` · Source: ${data.data_source}` : '';
+      document.getElementById('saltMeta').textContent = `Key: ${data.salt_key} · Form: ${data.form.toUpperCase()} · Release: ${data.release_type.toUpperCase()} · Median ${fmtMoney(data.median_price_per_unit, 2, data.currency)}/unit${srcLabel}`;
+      document.getElementById('matchCountBadge').textContent = `${data.total_matches} matches`;
+
+      if (data.reference) {
+        document.getElementById('refPriceReadout').textContent = `${fmtMoney(data.reference.price_per_unit)} / unit`;
+        document.getElementById('refBrandReadout').textContent = `${data.reference.brand_name} (${fmtMoney(data.reference.mrp)})`;
+      } else {
+        document.getElementById('refPriceReadout').textContent = `${fmtMoney(data.median_price_per_unit)} median`;
+        document.getElementById('refBrandReadout').textContent = '--';
+      }
+
+      // Price Fairness Score (0-100) comparing reference vs lowest non-outlier alternative
+      const validPool = data.items.filter((x) => !x.outlier_verify_mrp);
+      const lowRef = validPool.length ? validPool[0] : data.items[0];
+      const refPrice = data.reference ? Number(data.reference.price_per_unit) : Number(data.median_price_per_unit || 0);
+      const fairBar = document.getElementById('fairnessBar');
+      const fairLabel = document.getElementById('fairnessLabel');
+      if (lowRef && refPrice > 0 && Number(lowRef.price_per_unit) > 0 && fairBar && fairLabel) {
+        const lowP = Number(lowRef.price_per_unit);
+        const ratio = refPrice / lowP;
+        const score = Math.max(5, Math.min(100, Math.round((lowP / refPrice) * 100)));
+        fairBar.style.width = `${score}%`;
+        if (score >= 70) {
+          fairBar.className = 'h-full rounded-full bg-emerald-500 transition-all';
+          fairLabel.className = 'font-extrabold text-[11px] text-emerald-700';
+          fairLabel.textContent = `${score}/100 · Fair Price`;
+        } else if (score >= 35) {
+          fairBar.className = 'h-full rounded-full bg-amber-500 transition-all';
+          fairLabel.className = 'font-extrabold text-[11px] text-amber-700';
+          fairLabel.textContent = `${score}/100 · Paying ${ratio.toFixed(1)}× lowest`;
+        } else {
+          fairBar.className = 'h-full rounded-full bg-rose-500 transition-all';
+          fairLabel.className = 'font-extrabold text-[11px] text-rose-700';
+          fairLabel.textContent = `${score}/100 · Overpaying ${ratio.toFixed(1)}×`;
+        }
+      }
+      // Hidden Formulation-Switch Guard (SR/ER/XR, drops/syrups, narrow-therapeutic drugs)
+      const guardBox = document.getElementById('formGuardBox');
+      const guardText = document.getElementById('formGuardText');
+      if (guardBox && guardText) {
+        const warnings = [];
+        const sk = (data.salt_key || '').toLowerCase();
+        const fm = (data.form || '').toLowerCase();
+        const rt = (data.release_type || '').toLowerCase();
+        if (rt && rt !== 'normal') {
+          warnings.push(`Release-type alert (${rt.toUpperCase()}): Never split, crush, or chew sustained/extended/enteric-coated tablets.`);
+        }
+        if (fm.includes('drop') || fm.includes('syrup') || fm.includes('susp')) {
+          warnings.push('Liquid/child dose alert: Verify exact concentration per ml/5ml — drops are much stronger than syrups.');
+        }
+        const NARROW_RX = ['thyroxine', 'levothyroxine', 'warfarin', 'digoxin', 'lithium', 'phenytoin', 'carbamazepine', 'insulin', 'tacrolimus'];
+        if (NARROW_RX.some((n) => sk.includes(n))) {
+          warnings.push('Precision-dose medicine: Keep the same brand if your levels are stable — consult your doctor before switching.');
+        }
+        if (warnings.length) {
+          guardBox.classList.remove('hidden');
+          guardText.textContent = warnings.join(' ');
+        } else {
+          guardBox.classList.add('hidden');
+        }
+      }
+
+      const storeLink = document.getElementById('nearestStoreLink');
+      if (storeLink) {
+        const mapQ = state.country === 'IN' ? 'Jan+Aushadhi+generic+pharmacy+near+me' : 'generic+pharmacy+near+me';
+        storeLink.href = `https://www.google.com/maps/search/${mapQ}`;
+      }
+
+      const gBox = document.getElementById('globalBox');
+      if (data.global_equivalents) {
+        gBox.classList.remove('hidden');
+        document.getElementById('globUS').textContent = data.global_equivalents.us_ca;
+        document.getElementById('globUK').textContent = data.global_equivalents.uk_au;
+        document.getElementById('globEU').textContent = data.global_equivalents.eu;
+      } else {
+        gBox.classList.add('hidden');
+      }
+
+      const filteredItems = state.hideOutliers
+        ? data.items.filter((x) => !x.outlier_verify_mrp)
+        : data.items;
+      const hiddenCount = data.items.length - filteredItems.length;
+      state.visibleItems = filteredItems.length ? filteredItems : data.items;
+
+      if (hiddenCount > 0) {
+        document.getElementById('matchCountBadge').textContent = `${data.total_matches} matches (${hiddenCount} outlier${hiddenCount > 1 ? 's' : ''} hidden)`;
+      }
+
+      const tbody = document.getElementById('resultsTbody');
+      tbody.innerHTML = state.visibleItems.map((it, idx) => {
+        const savePct = Number(it.savings_pct || 0);
+        const saveBadge = savePct > 0
+          ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px]">-${savePct}%</span>`
+          : savePct < 0
+            ? `<span class="px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[10px]">+${Math.abs(savePct)}%</span>`
+            : `<span class="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">Ref</span>`;
+        const badges = getTrustBadge(it, data.release_type);
+        return `<tr class="hover:bg-slate-50/80 transition">
+          <td class="py-2.5 px-3">
+            <div class="font-bold text-slate-900">${it.brand_name}${badges}</div>
+            <div class="text-[10.5px] text-slate-500">${it.manufacturer}</div>
+          </td>
+          <td class="py-2.5 px-2 text-slate-600">${it.pack_label || it.pack_size}</td>
+          <td class="py-2.5 px-2 mono text-right font-semibold text-slate-800">${fmtMoney(it.mrp)}</td>
+          <td class="py-2.5 px-2 mono text-right font-extrabold text-emerald-700">${fmtMoney(it.price_per_unit)}</td>
+          <td class="py-2.5 px-2 text-right">${saveBadge}</td>
+          <td class="py-2.5 px-3 text-right">
+            <button type="button" data-idx="${idx}" class="add-bill-btn px-2 py-1 rounded-lg bg-slate-900 hover:bg-emerald-600 text-white text-[10.5px] font-bold transition">+ Bill</button>
+          </td>
+        </tr>`;
+      }).join('');
+
+      tbody.querySelectorAll('.add-bill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => addToBill(Number(btn.dataset.idx)));
+      });
+    }
+
+    function addToBill(itemIdx) {
+      const d = state.currentData;
+      const list = state.visibleItems.length ? state.visibleItems : (d ? d.items : []);
+      if (!d || !list[itemIdx]) return;
+      const chosen = list[itemIdx];
+      const refPpu = d.reference ? Number(d.reference.price_per_unit) : Number(chosen.price_per_unit);
+      // Best non-outlier option in the current group
+      const validBest = d.items.find((x) => !x.outlier_verify_mrp) || d.items[0];
+      const id = `${d.salt_key}_${d.form}_${d.release_type}`;
+      const existing = state.bill.find((b) => b.id === id);
+      if (existing) {
+        existing.units += 10;
+      } else {
+        state.bill.push({
+          id,
+          salt_key: d.salt_key,
+          global_equivalents: d.global_equivalents || null,
+          brand_name: d.reference ? d.reference.brand_name : chosen.brand_name,
+          salt_display: d.salt_display,
+          current_ppu: refPpu,
+          best_brand: validBest.brand_name,
+          best_ppu: Number(validBest.price_per_unit),
+          units: 30
+        });
+      }
+      renderBill();
+      toast(`Added ${d.reference ? d.reference.brand_name : chosen.brand_name} to Monthly Bill`);
+    }
+
+    function renderBill() {
+      const box = document.getElementById('billItemsBox');
+      const dupBanner = document.getElementById('dupSaltBanner');
+      const dupText = document.getElementById('dupSaltText');
+      if (dupBanner && dupText) {
+        const molMap = {};
+        state.bill.forEach((b) => {
+          const parts = String(b.salt_key || '').split('+');
+          parts.forEach((p) => {
+            const base = p.split('_')[0].trim();
+            if (base && base.length >= 4) {
+              if (!molMap[base]) molMap[base] = [];
+              molMap[base].push(b.brand_name);
+            }
+          });
+        });
+        const dups = Object.entries(molMap).filter(([, list]) => list.length > 1);
+        if (dups.length) {
+          dupBanner.classList.remove('hidden');
+          dupText.textContent = dups.map(([mol, brands]) =>
+            `Duplicate salt warning: ${mol.toUpperCase()} appears in ${brands.join(' & ')} — confirm with your doctor.`
+          ).join(' ');
+        } else {
+          dupBanner.classList.add('hidden');
+        }
+      }
+      if (!state.bill.length) {
+        box.innerHTML = `<div class="text-slate-400 text-[11px] py-4 text-center border border-dashed border-slate-200 rounded-xl">Click <strong>+ Bill</strong> on any medicine to calculate monthly &amp; yearly family savings.</div>`;
+        document.getElementById('billCurrent').textContent = fmtMoney(0);
+        document.getElementById('billLowest').textContent = fmtMoney(0);
+        document.getElementById('billMonthlySav').textContent = fmtMoney(0);
+        document.getElementById('billYearlySav').textContent = fmtMoney(0);
+        return;
+      }
+
+      let curTotal = 0, lowTotal = 0;
+      box.innerHTML = state.bill.map((b, i) => {
+        const cur = b.current_ppu * b.units;
+        const low = Math.min(cur, b.best_ppu * b.units);
+        curTotal += cur;
+        lowTotal += low;
+        return `<div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-1.5">
+          <div class="flex justify-between items-start gap-2">
+            <div>
+              <div class="font-bold text-slate-900 leading-tight">${b.brand_name}</div>
+              <div class="text-[10px] text-emerald-700 font-semibold">Alt: ${b.best_brand} (${fmtMoney(b.best_ppu)}/u)</div>
+            </div>
+            <button type="button" data-rm="${i}" class="rm-bill text-slate-400 hover:text-rose-600 text-xs font-bold">✕</button>
+          </div>
+          <div class="flex items-center justify-between text-[11px]">
+            <label class="text-slate-500 flex items-center gap-1">
+              Qty/mo:
+              <input type="number" min="1" max="300" value="${b.units}" data-qty="${i}" class="qty-input mono w-14 border border-slate-300 rounded px-1.5 py-0.5 bg-white text-slate-900" />
+            </label>
+            <span class="mono font-bold text-emerald-700">Save ${fmtMoney(cur - low, 2)}/mo</span>
+          </div>
+        </div>`;
+      }).join('');
+
+      box.querySelectorAll('.rm-bill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.bill.splice(Number(btn.dataset.rm), 1);
+          renderBill();
+        });
+      });
+      box.querySelectorAll('.qty-input').forEach((inp) => {
+        inp.addEventListener('change', () => {
+          const idx = Number(inp.dataset.qty);
+          state.bill[idx].units = Math.max(1, Number(inp.value || 1));
+          renderBill();
+        });
+      });
+
+      const mSav = Math.max(0, curTotal - lowTotal);
+      document.getElementById('billCurrent').textContent = fmtMoney(curTotal);
+      document.getElementById('billLowest').textContent = fmtMoney(lowTotal);
+      document.getElementById('billMonthlySav').textContent = fmtMoney(mSav);
+      document.getElementById('billYearlySav').textContent = fmtMoney(mSav * 12);
+    }
+
+    async function runSearch(query) {
+      const q = (query || '').trim();
+      if (!q) return;
+      document.getElementById('searchInput').value = q;
+
+      if (!state.apiMode) {
+        renderResults(lookupDemo(q));
+        return;
+      }
+
+      try {
+        const res = await fetch(`${state.apiUrl}/api/substitutes?brand=${encodeURIComponent(q)}&country=${isLiveUS() ? "US" : "IN"}&limit=40`);
+        if (!res.ok) throw new Error('Not found');
+        const data = await res.json();
+        renderResults(data);
+      } catch (err) {
+        toast('Medicine not found on local API or server unreachable.');
+      }
+    }
+
+    // Event bindings
+    document.getElementById('searchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      runSearch(document.getElementById('searchInput').value);
+    });
+    document.querySelectorAll('.quick-chip').forEach((btn) => {
+      btn.addEventListener('click', () => runSearch(btn.dataset.q));
+    });
+    document.querySelectorAll('.lang-btn').forEach((btn) => {
+      btn.addEventListener('click', () => applyLang(btn.dataset.lang));
+    });
+    document.getElementById('clearBillBtn').addEventListener('click', () => {
+      state.bill = [];
+      renderBill();
+    });
+    document.getElementById('shareWhatsappBtn').addEventListener('click', () => {
+      if (!state.bill.length) {
+        toast('Add at least 1 medicine to your bill first.');
+        return;
+      }
+      const lines = ['Same-Salt Medicine List (Please confirm with Pharmacist):'];
+      let cur = 0, low = 0;
+      state.bill.forEach((b, i) => {
+        const c = b.current_ppu * b.units;
+        const l = Math.min(c, b.best_ppu * b.units);
+        cur += c; low += l;
+        lines.push(`${i + 1}. ${b.brand_name} (${b.salt_display}) -> Low-cost option: ${b.best_brand} (~${fmtMoney(l, 2)}/mo)`);
+      });
+      lines.push(`Est. Monthly Savings: ${fmtMoney(cur - low, 2)} | Yearly: ${fmtMoney((cur - low) * 12, 2)}`);
+      const text = lines.join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => toast('Copied! Paste into WhatsApp for your chemist.')).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    });
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast('Copied! Paste into WhatsApp.'); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+
+    // API Modal
+    document.getElementById('openApiModalBtn').addEventListener('click', () => document.getElementById('apiModal').classList.remove('hidden'));
+    document.getElementById('closeApiModalBtn').addEventListener('click', () => document.getElementById('apiModal').classList.add('hidden'));
+    document.getElementById('useDemoBtn').addEventListener('click', () => {
+      state.apiMode = false;
+      document.getElementById('modeBadge').innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500"></span> DEMO DATA';
+      document.getElementById('modeBadge').className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200';
+      document.getElementById('apiStatusText').textContent = 'Using verified built-in demo groups.';
+      document.getElementById('apiModal').classList.add('hidden');
+      toast('Switched to Demo mode.');
+    });
+    document.getElementById('connectApiBtn').addEventListener('click', async () => {
+      const url = document.getElementById('apiUrlInput').value.trim().replace(/\/+$/, '');
+      const statusEl = document.getElementById('apiStatusText');
+      statusEl.textContent = 'Connecting...';
+      try {
+        const res = await fetch(`${url}/`);
+        const info = await res.json();
+        const count = Number(info.medicines_loaded || 0);
+        if (count === 0) {
+          state.apiMode = false;
+          statusEl.className = 'text-xs text-rose-600 font-semibold';
+          statusEl.textContent = `API running, but medicines_clean.csv was not found! Put it in: ${info.expected_folder || 'the same folder as med_api.py'} and restart py med_api.py.`;
+          toast('API found 0 rows — put medicines_clean.csv next to med_api.py');
+          return;
+        }
+        state.apiMode = true;
+        state.apiUrl = url;
+        state.inLoaded = Number(info.in_loaded || 0);
+        state.usLoaded = Number(info.us_loaded || 0);
+        const badgeText = (state.inLoaded > 0 && state.usLoaded > 0)
+          ? `LIVE (IN ${state.inLoaded.toLocaleString()} · US ${state.usLoaded.toLocaleString()})`
+          : `LIVE (${count.toLocaleString()} MEDS)`;
+        statusEl.className = 'text-xs text-emerald-700 font-semibold';
+        document.getElementById('modeBadge').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${badgeText}`;
+        document.getElementById('modeBadge').className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
+        statusEl.textContent = `Connected! ${badgeText}`;
+        document.getElementById('apiModal').classList.add('hidden');
+        toast(`Connected! ${badgeText}`);
+        applyCountry(state.country);
+        runSearch(document.getElementById('searchInput').value || (isLiveUS() ? 'Acetaminophen 650' : 'Dolo 650 Tablet'));
+      } catch (_) {
+        statusEl.textContent = 'Could not connect. Make sure py med_api.py is running on your computer.';
+        toast('Local API unreachable — staying in Demo mode.');
+      }
+    });
+
+    document.getElementById('countrySelect').addEventListener('change', (e) => {
+      applyCountry(e.target.value);
+      const c = COUNTRIES[state.country];
+      if (isLiveUS()) {
+        toast('Switched to LIVE US Medicaid NADAC prices (USD $)!');
+        runSearch('Amoxicillin 500');
+      } else if (state.apiMode && c.code === 'IN') {
+        toast('Switched to LIVE India MRP prices (INR ₹)!');
+        runSearch('Dolo 650 Tablet');
+      } else {
+        toast(`Switched to ${c.label} (${c.curr}) — approx. currency conversion.`);
+      }
+    });
+
+    // Hide outliers toggle
+    document.getElementById('hideOutliersToggle').addEventListener('change', (e) => {
+      state.hideOutliers = e.target.checked;
+      if (state.currentData) renderResults(state.currentData);
+    });
+
+    // Live auto-suggest dropdown while typing
+    const searchInputEl = document.getElementById('searchInput');
+    const suggestEl = document.getElementById('suggestDropdown');
+    let suggestTimer = null;
+
+    function renderSuggestions(items) {
+      if (!items || !items.length) {
+        suggestEl.classList.add('hidden');
+        return;
+      }
+      suggestEl.innerHTML = items.map((s) => `
+        <button type="button" data-brand="${s.brand_name.replace(/"/g, '&quot;')}" class="suggest-item w-full text-left px-3.5 py-2 hover:bg-emerald-50 flex items-center justify-between gap-2 transition">
+          <div>
+            <div class="text-xs font-bold text-slate-900">${s.brand_name}</div>
+            <div class="text-[10.5px] text-slate-500">${s.salt_display || s.salt_key}</div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="mono text-[11px] font-bold text-emerald-700">${fmtMoney(s.price_per_unit)}/u</div>
+            ${s.substitute_count ? `<div class="text-[10px] text-slate-400">${s.substitute_count} alts</div>` : ''}
+          </div>
+        </button>
+      `).join('');
+      suggestEl.classList.remove('hidden');
+      suggestEl.querySelectorAll('.suggest-item').forEach((b) => {
+        b.addEventListener('click', () => {
+          suggestEl.classList.add('hidden');
+          runSearch(b.dataset.brand);
+        });
+      });
+    }
+
+    searchInputEl.addEventListener('input', () => {
+      const q = searchInputEl.value.trim();
+      clearTimeout(suggestTimer);
+      if (q.length < 2) {
+        suggestEl.classList.add('hidden');
+        return;
+      }
+      suggestTimer = setTimeout(async () => {
+        if (state.apiMode) {
+          try {
+            const res = await fetch(`${state.apiUrl}/api/search?q=${encodeURIComponent(q)}&country=${isLiveUS() ? "US" : "IN"}&limit=8`);
+            if (res.ok) {
+              const data = await res.json();
+              renderSuggestions(data.results || []);
+              return;
+            }
+          } catch (_) {}
+        }
+        // Demo mode instant suggestions
+        const ql = q.toLowerCase();
+        const matches = Object.values(DEMO_GROUPS)
+          .filter((g) => g.reference.brand_name.toLowerCase().includes(ql) || g.salt_display.toLowerCase().includes(ql) || (ql.includes('acetamin') && g.salt_key.includes('paracetamol')))
+          .map((g) => ({
+            brand_name: g.reference.brand_name,
+            salt_display: g.salt_display,
+            salt_key: g.salt_key,
+            price_per_unit: g.reference.price_per_unit,
+            substitute_count: g.total_matches
+          }));
+        renderSuggestions(matches);
+      }, 180);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!suggestEl.contains(e.target) && e.target !== searchInputEl) {
+        suggestEl.classList.add('hidden');
+      }
+    });
+    searchInputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') suggestEl.classList.add('hidden');
+    });
+
+    // Paste Prescription bulk bill builder
+    document.getElementById('openPasteModalBtn').addEventListener('click', () => document.getElementById('pasteModal').classList.remove('hidden'));
+    document.getElementById('closePasteModalBtn').addEventListener('click', () => document.getElementById('pasteModal').classList.add('hidden'));
+    document.getElementById('samplePasteRxBtn').addEventListener('click', () => {
+      document.getElementById('pasteRxInput').value = 'Dolo 650\nPan 40\nCombiflam';
+    });
+    document.getElementById('runPasteRxBtn').addEventListener('click', async () => {
+      const raw = document.getElementById('pasteRxInput').value;
+      const lines = raw.split(/[\n,;]+/).map((s) => s.trim()).filter((s) => s.length >= 2);
+      const statusEl = document.getElementById('pasteRxStatus');
+      if (!lines.length) {
+        statusEl.textContent = 'Please paste at least 1 medicine name.';
+        return;
+      }
+      statusEl.textContent = `Checking ${lines.length} medicine(s)...`;
+      let added = 0;
+      for (const name of lines) {
+        let data = null;
+        if (state.apiMode) {
+          try {
+            const res = await fetch(`${state.apiUrl}/api/substitutes?brand=${encodeURIComponent(name)}&country=${isLiveUS() ? "US" : "IN"}&limit=40`);
+            if (res.ok) data = await res.json();
+          } catch (_) {}
+        } else {
+          data = lookupDemo(name);
+        }
+        if (data && data.items && data.items.length) {
+          const validBest = data.items.find((x) => !x.outlier_verify_mrp) || data.items[0];
+          const refPpu = data.reference ? Number(data.reference.price_per_unit) : Number(validBest.price_per_unit);
+          const id = `${data.salt_key}_${data.form}_${data.release_type}`;
+          if (!state.bill.find((b) => b.id === id)) {
+            state.bill.push({
+              id,
+              salt_key: data.salt_key,
+              global_equivalents: data.global_equivalents || null,
+              brand_name: data.reference ? data.reference.brand_name : validBest.brand_name,
+              salt_display: data.salt_display,
+              current_ppu: refPpu,
+              best_brand: validBest.brand_name,
+              best_ppu: Number(validBest.price_per_unit),
+              units: 30
+            });
+            added++;
+          }
+        }
+      }
+      renderBill();
+      document.getElementById('pasteModal').classList.add('hidden');
+      toast(`Added ${added} medicine(s) to Monthly Family Bill!`);
+    });
+
+    // Country + language aware Voice Search (Web Speech API)
+    const SPEECH_LOCALES = {
+      'IN_en': 'en-IN', 'IN_hi': 'hi-IN', 'IN_bn': 'bn-IN',
+      'US_en': 'en-US', 'US_es': 'es-US',
+      'UK_en': 'en-GB',
+      'CA_en': 'en-CA', 'CA_fr': 'fr-CA',
+      'AU_en': 'en-AU',
+      'EU_en': 'en-GB', 'EU_fr': 'fr-FR', 'EU_de': 'de-DE', 'EU_es': 'es-ES'
+    };
+    const voiceBtn = document.getElementById('voiceSearchBtn');
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let activeRecognition = null;
+
+    if (voiceBtn) {
+      voiceBtn.addEventListener('click', () => {
+        if (!SpeechRec) {
+          toast('Voice search works best in Chrome or Edge browser.');
+          return;
+        }
+        if (activeRecognition) {
+          activeRecognition.stop();
+          activeRecognition = null;
+          return;
+        }
+        const rec = new SpeechRec();
+        activeRecognition = rec;
+        const loc = SPEECH_LOCALES[`${state.country}_${state.lang}`] || 'en-IN';
+        rec.lang = loc;
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+
+        voiceBtn.className = 'absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center bg-rose-100 text-rose-600 animate-pulse transition';
+        toast(`Listening (${loc})... say a medicine name`);
+
+        rec.onresult = (e) => {
+          const spoken = (e.results[0] && e.results[0][0] && e.results[0][0].transcript) ? e.results[0][0].transcript.trim() : '';
+          if (spoken) {
+            searchInputEl.value = spoken;
+            suggestEl.classList.add('hidden');
+            runSearch(spoken);
+            toast(`Heard: "${spoken}"`);
+          }
+        };
+        rec.onerror = (e) => {
+          toast(e.error === 'not-allowed' ? 'Allow microphone access in your browser.' : 'Could not hear clearly — try again.');
+        };
+        rec.onend = () => {
+          activeRecognition = null;
+          voiceBtn.className = 'absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition';
+        };
+        try {
+          rec.start();
+        } catch (_) {
+          activeRecognition = null;
+        }
+      });
+    }
+
+    // "Ask Chemist" Voice Read-Out (Text-to-Speech)
+    const speakBtn = document.getElementById('speakSaltBtn');
+    if (speakBtn) {
+      speakBtn.addEventListener('click', () => {
+        if (!('speechSynthesis' in window) || !state.currentData) {
+          toast('Voice read-out not supported in this browser.');
+          return;
+        }
+        window.speechSynthesis.cancel();
+        const d = state.currentData;
+        const best = (d.items.find((x) => !x.outlier_verify_mrp) || d.items[0]);
+        const text = `${d.salt_display}. ${d.form}. Lowest trusted option: ${best ? best.brand_name : ''}. Please confirm with pharmacist.`;
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = SPEECH_LOCALES[`${state.country}_${state.lang}`] || 'en-IN';
+        u.rate = 0.92;
+        window.speechSynthesis.speak(u);
+        toast(`Reading aloud (${u.lang})...`);
+      });
+    }
+
+    // Travel Medicine Passport modal
+    function openPassport() {
+      const body = document.getElementById('passportBody');
+      const target = COUNTRIES[state.country] || COUNTRIES.IN;
+      if (!state.bill.length) {
+        body.innerHTML = '<div class="p-4 text-center text-slate-500 border border-dashed border-slate-200 rounded-xl">Add at least 1 medicine to your <strong>Monthly Family Bill</strong> first, then open your Travel Medicine Passport.</div>';
+      } else {
+        body.innerHTML = `
+          <div class="rounded-xl bg-indigo-50 border border-indigo-100 px-3 py-2 text-[11px] text-indigo-900">
+            Destination / Currency: <strong>${target.label} (${target.curr})</strong> · Always carry your signed doctor prescription when traveling internationally.
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-500">
+                  <th class="py-2 px-2">Prescribed Brand</th>
+                  <th class="py-2 px-2">Exact Generic (INN)</th>
+                  <th class="py-2 px-2">US / UK / EU Equivalent</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${state.bill.map((b) => {
+                  const ge = b.global_equivalents;
+                  const eqText = ge ? `US: ${ge.us_ca} · UK: ${ge.uk_au} · EU: ${ge.eu}` : b.salt_display;
+                  return `<tr>
+                    <td class="py-2 px-2 font-bold text-slate-900">${b.brand_name}</td>
+                    <td class="py-2 px-2 text-emerald-700 font-semibold">${b.salt_display}</td>
+                    <td class="py-2 px-2 text-[11px] text-slate-600">${eqText}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+      document.getElementById('passportModal').classList.remove('hidden');
+    }
+    document.getElementById('openPassportBtn').addEventListener('click', openPassport);
+    document.getElementById('closePassportBtn').addEventListener('click', () => document.getElementById('passportModal').classList.add('hidden'));
+    document.getElementById('closePassportBtn2').addEventListener('click', () => document.getElementById('passportModal').classList.add('hidden'));
+    document.getElementById('printPassportBtn').addEventListener('click', () => window.print());
+
+    // Pharmacy Bill Audit ("Did I Overpay?")
+    document.getElementById('openAuditModalBtn').addEventListener('click', () => document.getElementById('auditModal').classList.remove('hidden'));
+    document.getElementById('closeAuditModalBtn').addEventListener('click', () => document.getElementById('auditModal').classList.add('hidden'));
+    document.getElementById('runAuditBtn').addEventListener('click', async () => {
+      const name = document.getElementById('auditMedInput').value.trim();
+      const paid = Number(document.getElementById('auditPaidInput').value || 0);
+      const qty = Math.max(1, Number(document.getElementById('auditQtyInput').value || 1));
+      const box = document.getElementById('auditResultBox');
+      if (!name || paid <= 0) {
+        box.className = 'rounded-xl border border-rose-200 bg-rose-50 text-rose-800 p-3 text-xs';
+        box.textContent = 'Enter a medicine name and amount paid.';
+        box.classList.remove('hidden');
+        return;
+      }
+      let data = null;
+      if (state.apiMode) {
+        try {
+          const res = await fetch(`${state.apiUrl}/api/substitutes?brand=${encodeURIComponent(name)}&country=${isLiveUS() ? "US" : "IN"}&limit=30`);
+          if (res.ok) data = await res.json();
+        } catch (_) {}
+      } else {
+        data = lookupDemo(name);
+      }
+      if (!data || !data.items || !data.items.length) {
+        box.className = 'rounded-xl border border-amber-200 bg-amber-50 text-amber-800 p-3 text-xs';
+        box.textContent = 'Could not find that medicine to audit.';
+        box.classList.remove('hidden');
+        return;
+      }
+      const validBest = data.items.find((x) => !x.outlier_verify_mrp) || data.items[0];
+      const paidPpu = paid / qty;
+      const bestPpu = Number(validBest.price_per_unit);
+      const diffTotal = (paidPpu - bestPpu) * qty;
+      const medianPpu = Number(data.median_price_per_unit || bestPpu);
+
+      if (paidPpu > bestPpu * 2) {
+        box.className = 'rounded-xl border border-rose-200 bg-rose-50 text-rose-900 p-3 text-xs space-y-1';
+        box.innerHTML = `<div class="font-extrabold text-rose-700">OVERPAID by ${fmtMoney(diffTotal)} (${(paidPpu / bestPpu).toFixed(1)}× lowest)</div>
+          <div>You paid <strong>${fmtMoney(paidPpu)}/unit</strong>. Lowest trusted same-salt: <strong>${validBest.brand_name} (${fmtMoney(bestPpu)}/unit)</strong>.</div>
+          <div class="text-[11px] text-rose-700">Typical median: ${fmtMoney(medianPpu)}/unit · Ask pharmacist for ${data.salt_display}.</div>`;
+      } else if (paidPpu > bestPpu * 1.25) {
+        box.className = 'rounded-xl border border-amber-200 bg-amber-50 text-amber-900 p-3 text-xs space-y-1';
+        box.innerHTML = `<div class="font-extrabold text-amber-700">SLIGHTLY HIGH — save ~${fmtMoney(diffTotal)}</div>
+          <div>You paid <strong>${fmtMoney(paidPpu)}/unit</strong> vs lowest trusted <strong>${validBest.brand_name} (${fmtMoney(bestPpu)}/unit)</strong>.</div>`;
+      } else {
+        box.className = 'rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 p-3 text-xs space-y-1';
+        box.innerHTML = `<div class="font-extrabold text-emerald-700">FAIR / GREAT PRICE!</div>
+          <div>You paid <strong>${fmtMoney(paidPpu)}/unit</strong>, right near the lowest same-salt price (${fmtMoney(bestPpu)}/unit).</div>`;
+      }
+      box.classList.remove('hidden');
+    });
+
+    // Home Medicine Cabinet (saved in localStorage)
+    const CAB_KEY = 'medrate_cabinet_v1';
+    function loadCabinet() {
+      try { return JSON.parse(localStorage.getItem(CAB_KEY) || '[]'); } catch (_) { return []; }
+    }
+    function saveCabinet(list) {
+      try { localStorage.setItem(CAB_KEY, JSON.stringify(list)); } catch (_) {}
+    }
+    function renderCabinet() {
+      const box = document.getElementById('cabinetListBox');
+      const list = loadCabinet();
+      if (!list.length) {
+        box.innerHTML = '<div class="text-center text-slate-400 py-5 border border-dashed border-slate-200 rounded-xl">No medicines saved yet. Add strips you already have at home to prevent duplicate buys &amp; track expiry.</div>';
+        return;
+      }
+      const now = new Date();
+      const ymNow = now.getFullYear() * 12 + now.getMonth();
+      box.innerHTML = list.map((it, i) => {
+        let badge = '<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">OK</span>';
+        if (it.expiry) {
+          const [y, m] = it.expiry.split('-').map(Number);
+          const diffMonths = (y * 12 + (m - 1)) - ymNow;
+          if (diffMonths < 0) badge = '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">EXPIRED</span>';
+          else if (diffMonths <= 1) badge = '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Expiring soon</span>';
+        }
+        const watch = it.watch ? '<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">★ Watching Price</span>' : '';
+        return `<div class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-bold text-slate-900">${it.name} ${badge} ${watch}</div>
+            <div class="text-[10.5px] text-slate-500">Expiry: ${it.expiry || 'Not set'} · ${it.qty} left</div>
+          </div>
+          <button type="button" data-cabrm="${i}" class="cab-rm text-slate-400 hover:text-rose-600 font-bold text-xs">✕</button>
+        </div>`;
+      }).join('');
+      box.querySelectorAll('.cab-rm').forEach((b) => {
+        b.addEventListener('click', () => {
+          const l = loadCabinet();
+          l.splice(Number(b.dataset.cabrm), 1);
+          saveCabinet(l);
+          renderCabinet();
+        });
+      });
+    }
+    document.getElementById('openCabinetModalBtn').addEventListener('click', () => {
+      renderCabinet();
+      document.getElementById('cabinetModal').classList.remove('hidden');
+    });
+    document.getElementById('closeCabinetModalBtn').addEventListener('click', () => document.getElementById('cabinetModal').classList.add('hidden'));
+    document.getElementById('addCabinetBtn').addEventListener('click', () => {
+      const name = document.getElementById('cabNameInput').value.trim();
+      const expiry = document.getElementById('cabExpiryInput').value;
+      const qty = Math.max(1, Number(document.getElementById('cabQtyInput').value || 1));
+      const watch = document.getElementById('cabWatchInput').checked;
+      if (!name) { toast('Enter a medicine name first.'); return; }
+      const list = loadCabinet();
+      list.unshift({ name, expiry, qty, watch });
+      saveCabinet(list);
+      document.getElementById('cabNameInput').value = '';
+      renderCabinet();
+      toast(`Saved ${name} to Home Cabinet!`);
+    });
+
+    // Mobile bottom navigation bindings
+    document.getElementById('mobSearchBtn').addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      document.getElementById('searchInput').focus();
+    });
+    document.getElementById('mobPasteBtn').addEventListener('click', () => document.getElementById('pasteModal').classList.remove('hidden'));
+    document.getElementById('mobBillBtn').addEventListener('click', () => {
+      document.getElementById('billItemsBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    document.getElementById('mobAuditBtn').addEventListener('click', () => document.getElementById('auditModal').classList.remove('hidden'));
+    document.getElementById('mobCabinetBtn').addEventListener('click', () => {
+      renderCabinet();
+      document.getElementById('cabinetModal').classList.remove('hidden');
+    });
+
+    // Boot
+    lucide.createIcons();
+    renderResults(DEMO_GROUPS['dolo 650']);
+    renderBill();
+  </script>
+</body>
+</html>
