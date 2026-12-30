@@ -14,6 +14,7 @@ Run:
 
 import csv
 import difflib
+import gzip
 import re
 import statistics
 import time
@@ -30,12 +31,16 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 def find_file(filename: str) -> Optional[Path]:
-    """Locate a CSV file reliably on Windows/macOS/Linux."""
+    """Locate a CSV (or .csv.gz) file reliably on Windows/macOS/Linux/Render."""
     candidates = [
         SCRIPT_DIR / filename,
+        SCRIPT_DIR / f"{filename}.gz",
         SCRIPT_DIR.parent / filename,
+        SCRIPT_DIR.parent / f"{filename}.gz",
         Path.cwd() / filename,
+        Path.cwd() / f"{filename}.gz",
         Path.home() / "Downloads" / filename,
+        Path.home() / "Downloads" / f"{filename}.gz",
         SCRIPT_DIR / f"{filename}.csv",
         Path.home() / "Downloads" / f"{filename}.csv",
     ]
@@ -160,7 +165,8 @@ class CountryDB:
             return
 
         t0 = time.time()
-        with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+        opener = (lambda p: gzip.open(p, "rt", encoding="utf-8-sig", newline="")) if str(csv_path).endswith(".gz") else (lambda p: p.open("r", encoding="utf-8-sig", newline=""))
+        with opener(csv_path) as f:
             for row in csv.DictReader(f):
                 try:
                     mrp = float(row.get("mrp", 0) or 0)
