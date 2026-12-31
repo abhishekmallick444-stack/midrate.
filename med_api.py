@@ -1,5 +1,5 @@
 """
-med_api.py — Dual-Country FastAPI Backend for MedRate (India + USA)
+med_api.py — Tri-Country FastAPI Backend for MedRate (India + USA + Australia)
 Loads BOTH:
   - medicines_clean.csv     (245,960 Indian medicines, INR ₹)
   - us_medicines_clean.csv  (33,622 real US Medicaid NADAC NDCs, USD $)
@@ -218,6 +218,7 @@ class CountryDB:
 DBS: Dict[str, CountryDB] = {
     "IN": CountryDB("IN", "INR", "India MRP"),
     "US": CountryDB("US", "USD", "US Medicaid NADAC"),
+    "AU": CountryDB("AU", "AUD", "Australia PBS (Jul–Sep 2026)"),
 }
 
 
@@ -251,6 +252,8 @@ def pick_db(country: str) -> CountryDB:
         return DBS["IN"]
     if DBS["US"].records:
         return DBS["US"]
+    if DBS["AU"].records:
+        return DBS["AU"]
     return DBS["IN"]
 
 
@@ -364,21 +367,24 @@ def format_substitutes(db: CountryDB, salt_key: str, form: str, release_type: st
     }
 
 
-def load_all_databases(in_path: Optional[Path] = None, us_path: Optional[Path] = None) -> None:
+def load_all_databases(in_path: Optional[Path] = None, us_path: Optional[Path] = None, au_path: Optional[Path] = None) -> None:
     DBS["IN"].load(in_path if in_path is not None else find_file("medicines_clean.csv"))
     DBS["US"].load(us_path if us_path is not None else find_file("us_medicines_clean.csv"))
+    DBS["AU"].load(au_path if au_path is not None else find_file("au_medicines_clean.csv"))
 
 
 @app.get("/")
 def health():
     in_n = len(DBS["IN"].records)
     us_n = len(DBS["US"].records)
+    au_n = len(DBS["AU"].records)
     return {
-        "status": "ok" if (in_n + us_n) > 0 else "csv_missing",
-        "medicines_loaded": in_n + us_n,
+        "status": "ok" if (in_n + us_n + au_n) > 0 else "csv_missing",
+        "medicines_loaded": in_n + us_n + au_n,
         "in_loaded": in_n,
         "us_loaded": us_n,
-        "unique_salt_groups": len(DBS["IN"].by_group) + len(DBS["US"].by_group),
+        "au_loaded": au_n,
+        "unique_salt_groups": len(DBS["IN"].by_group) + len(DBS["US"].by_group) + len(DBS["AU"].by_group),
         "countries": [c for c, d in DBS.items() if d.records],
         "expected_folder": str(SCRIPT_DIR),
     }
