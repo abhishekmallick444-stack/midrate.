@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """
-MedRate FastAPI Backend v5.0 — India (INR) · USA (USD) · Australia (AUD) · UK (GBP)
+MedRate FastAPI Backend v5.1 — India (INR) · USA (USD) · Australia (AUD) · UK (GBP)
 
-Drop into your `midrate` GitHub repo alongside your CSV datasets:
-  - India:     medicines_clean.csv (or IN_CSV env var)
-  - USA:       us_nadac_clean.csv / us_nadac.csv / *nadac*.csv (or US_CSV env var)
-  - Australia: au_pbs_clean.csv / au_pbs.csv / *pbs*.csv (or AU_CSV env var)
-  - UK:        uk_nhs_medicines.csv (or UK_CSV env var)
+Supports plain .csv, .csv.gz, and .zip datasets automatically:
+  - India:     medicines_clean.csv(.gz/.zip), in_medicines_clean.csv(.gz/.zip), or IN_CSV env var
+  - USA:       us_medicines_clean.csv(.gz/.zip), us_nadac*.csv, or US_CSV env var
+  - Australia: au_medicines_clean.csv(.gz/.zip), au_pbs*.csv, or AU_CSV env var
+  - UK:        uk_nhs_medicines.csv(.gz/.zip), or UK_CSV env var
 
-Run locally:
-  uvicorn med_api:app --host 0.0.0.0 --port 8000
 Run on Render:
   uvicorn med_api:app --host 0.0.0.0 --port $PORT
 """
@@ -17,12 +15,15 @@ Run on Render:
 from __future__ import annotations
 
 import csv
+import gzip
+import io
 import os
 import re
 import statistics
+import zipfile
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -36,7 +37,6 @@ COUNTRY_META: Dict[str, Dict[str, str]] = {
     "UK": {"currency": "GBP", "data_source": "UK NHSBSA Drug Tariff Part VIIIA"},
 }
 
-# Cross-country synonym & common typo normalization
 ALIASES: Dict[str, str] = {
     "acetaminophen": "paracetamol",
     "paracitamol": "paracetamol",
@@ -142,7 +142,22 @@ def pick_col(header_map: Dict[str, str], candidates: Tuple[str, ...]) -> Optiona
     return None
 
 
-def find_csv_file(env_var: str, exact_names: Tuple[str, ...], glob_patterns: Tuple[str, ...]) -> Optional[Path]:
+def iter_candidate_dirs() -> List[Path]:
+    dirs = [BASE_DIR]
+    if (BASE_DIR / "data").exists():
+        dirs.append(BASE_DIR / "data")
+    return dirs
+
+
+def find_dataset_file(
+    env_var: str,
+    exact_names: Tuple[str, ...],
+    glob_patterns: Tuple[str, ...],
+    exclude_paths: Iterable[Optional[Path]] = (),
+    exclude_prefixes: Tuple[str, ...] = (),
+) -> Optional[Path]:
+    excluded = {p.resolve() for p in exclude_paths if p is not None}
+
     env_val = os.getenv(env_var, "").strip()
     if env_val:
         p = Path(env_val)
@@ -152,18 +167,46 @@ def find_csv_file(env_var: str, exact_names: Tuple[str, ...], glob_patterns: Tup
             return p
 
     for name in exact_names:
-        for folder in (BASE_DIR, BASE_DIR / "data"):
+        for folder in iter_candidate_dirs():
             p = folder / name
-            if p.exists():
+            if p.exists() and p.resolve() not in excluded:
                 return p
 
+    matches: List[Path] = []
     for pattern in glob_patterns:
-        for folder in (BASE_DIR, BASE_DIR / "data"):
-            if folder.exists():
-                matches = sorted(folder.glob(pattern))
-                if matches:
-                    return matches[0]
+        for folder in iter_candidate_dirs():
+            for p in folder.glob(pattern):
+                if not p.is_file():
+                    continue
+                if p.resolve() in excluded:
+                    continue
+                low_name = p.name.lower()
+                if any(low_name.startswith(pref) for pref in exclude_prefixes):
+                    continue
+                matches.append(p)
+
+    if matches:
+        # Prefer the largest matching dataset file (avoids tiny helper CSVs)
+        matches.sort(key=lambda x: x.stat().st_size, reverse=True)
+        return matches[0]
     return None
+
+
+def open_csv_text_stream(path: Path) -> io.TextIOBase:
+    """Open plain .csv, .csv.gz, or the first .csv inside a .zip archive."""
+    low = path.name.lower()
+    if low.endswith(".gz"):
+        return gzip.open(path, "rt", encoding="utf-8-sig", errors="replace", newline="")
+    if low.endswith(".zip"):
+        zf = zipfile.ZipFile(path, "r")
+        csv_members = [m for m in zf.namelist() if m.lower().endswith(".csv") and not m.startswith("__MACOSX")]
+        if not csv_members:
+            zf.close()
+            raise ValueError(f"No CSV file found inside {path.name}")
+        raw_bytes = zf.read(csv_members[0])
+        zf.close()
+        return io.StringIO(raw_bytes.decode("utf-8-sig", errors="replace"))
+    return path.open("r", encoding="utf-8-sig", errors="replace", newline="")
 
 
 class CountryIndex:
@@ -177,7 +220,7 @@ class CountryIndex:
         self.by_salt[item["salt_key"]].append(item)
 
     def finalize(self) -> None:
-        for sk, group in self.by_salt.items():
+        for _, group in self.by_salt.items():
             group.sort(key=lambda x: (x["price_per_unit"], x["mrp"]))
             ppus = [x["price_per_unit"] for x in group if x["price_per_unit"] > 0]
             med = statistics.median(ppus) if ppus else 0.0
@@ -213,18 +256,16 @@ class CountryIndex:
                 scored.append((-score, it["price_per_unit"], it))
 
         scored.sort(key=lambda x: (x[0], x[1]))
-        out = []
-        for _, _, it in scored[:limit]:
-            out.append(
-                {
-                    "brand_name": it["brand_name"],
-                    "salt_display": it["salt_display"],
-                    "salt_key": it["salt_key"],
-                    "price_per_unit": it["price_per_unit"],
-                    "substitute_count": len(self.by_salt.get(it["salt_key"], [])),
-                }
-            )
-        return out
+        return [
+            {
+                "brand_name": it["brand_name"],
+                "salt_display": it["salt_display"],
+                "salt_key": it["salt_key"],
+                "price_per_unit": it["price_per_unit"],
+                "substitute_count": len(self.by_salt.get(it["salt_key"], [])),
+            }
+            for _, _, it in scored[:limit]
+        ]
 
     def substitutes(self, brand_query: str, limit: int = 40) -> Optional[Dict[str, Any]]:
         q_raw = norm_text(brand_query)
@@ -264,7 +305,6 @@ class CountryIndex:
 
         salt_key = ref_item["salt_key"]
         group = list(self.by_salt.get(salt_key, [ref_item]))
-        # Also merge closely matching strength/salt groups if exact salt group has only 1 item
         if len(group) == 1 and tokens:
             extra = [
                 it
@@ -281,9 +321,7 @@ class CountryIndex:
 
         serialized = []
         for it in group[:limit]:
-            save_pct = 0
-            if ref_ppu > 0:
-                save_pct = round(((ref_ppu - it["price_per_unit"]) / ref_ppu) * 100)
+            save_pct = round(((ref_ppu - it["price_per_unit"]) / ref_ppu) * 100) if ref_ppu > 0 else 0
             serialized.append(
                 {
                     "brand_name": it["brand_name"],
@@ -298,14 +336,6 @@ class CountryIndex:
             )
 
         meta = COUNTRY_META[self.code]
-        ref_payload = {
-            "brand_name": ref_item["brand_name"],
-            "manufacturer": ref_item["manufacturer"],
-            "mrp": ref_item["mrp"],
-            "price_per_unit": ref_item["price_per_unit"],
-            "pack_label": ref_item["pack_label"],
-        }
-
         return {
             "query": brand_query,
             "country": self.code,
@@ -318,7 +348,13 @@ class CountryIndex:
             "release_type": ref_item["release_type"],
             "median_price_per_unit": median_ppu,
             "total_matches": len(group),
-            "reference": ref_payload,
+            "reference": {
+                "brand_name": ref_item["brand_name"],
+                "manufacturer": ref_item["manufacturer"],
+                "mrp": ref_item["mrp"],
+                "price_per_unit": ref_item["price_per_unit"],
+                "pack_label": ref_item["pack_label"],
+            },
             "items": serialized,
             "alternatives": serialized,
         }
@@ -329,7 +365,7 @@ def load_country_csv(path: Optional[Path], country_code: str) -> CountryIndex:
     if not path or not path.exists():
         return idx
 
-    with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as f:
+    with open_csv_text_stream(path) as f:
         reader = csv.DictReader(f)
         if not reader.fieldnames:
             return idx
@@ -399,11 +435,43 @@ def load_country_csv(path: Optional[Path], country_code: str) -> CountryIndex:
     return idx
 
 
-# Discover & load all 4 country datasets on startup
-IN_FILE = find_csv_file("IN_CSV", ("medicines_clean.csv", "in_medicines.csv"), ("*india*.csv", "*medicines_clean*.csv"))
-US_FILE = find_csv_file("US_CSV", ("us_nadac_clean.csv", "us_nadac.csv", "us_medicines.csv"), ("*nadac*.csv", "*us_med*.csv"))
-AU_FILE = find_csv_file("AU_CSV", ("au_pbs_clean.csv", "au_pbs.csv", "au_medicines.csv"), ("*pbs*.csv", "*au_med*.csv"))
-UK_FILE = find_csv_file("UK_CSV", ("uk_nhs_medicines.csv", "uk_medicines.csv"), ("*uk_nhs*.csv", "*uk_med*.csv"))
+# Discover US, AU, UK first so IN never accidentally picks up another country's file
+US_FILE = find_dataset_file(
+    "US_CSV",
+    ("us_medicines_clean.csv", "us_medicines_clean.csv.gz", "us_medicines_clean.zip", "us_nadac_clean.csv", "us_nadac.csv"),
+    ("us_*.csv", "us_*.csv.gz", "us_*.zip", "*nadac*.csv", "*nadac*.csv.gz"),
+)
+AU_FILE = find_dataset_file(
+    "AU_CSV",
+    ("au_medicines_clean.csv", "au_medicines_clean.csv.gz", "au_medicines_clean.zip", "au_pbs_clean.csv", "au_pbs.csv"),
+    ("au_*.csv", "au_*.csv.gz", "au_*.zip", "*pbs*.csv", "*pbs*.csv.gz"),
+    exclude_paths=(US_FILE,),
+)
+UK_FILE = find_dataset_file(
+    "UK_CSV",
+    ("uk_nhs_medicines.csv", "uk_nhs_medicines.csv.gz", "uk_nhs_medicines.zip", "uk_medicines_clean.csv"),
+    ("uk_*.csv", "uk_*.csv.gz", "uk_*.zip"),
+    exclude_paths=(US_FILE, AU_FILE),
+)
+IN_FILE = find_dataset_file(
+    "IN_CSV",
+    (
+        "medicines_clean.csv",
+        "medicines_clean.csv.gz",
+        "medicines_clean.zip",
+        "medicines_clean.csv.zip",
+        "in_medicines_clean.csv",
+        "in_medicines_clean.csv.gz",
+        "in_medicines_clean.zip",
+        "in_medicines.csv",
+        "A_Z_medicines_dataset_of_India.csv",
+        "A_Z_medicines_dataset_of_India.csv.gz",
+        "A_Z_medicines_dataset_of_India.zip",
+    ),
+    ("*.csv", "*.csv.gz", "*.zip"),
+    exclude_paths=(US_FILE, AU_FILE, UK_FILE),
+    exclude_prefixes=("us_", "au_", "uk_", "part viiia", "med_api", "medrate_website"),
+)
 
 INDEXES: Dict[str, CountryIndex] = {
     "IN": load_country_csv(IN_FILE, "IN"),
@@ -412,7 +480,7 @@ INDEXES: Dict[str, CountryIndex] = {
     "UK": load_country_csv(UK_FILE, "UK"),
 }
 
-app = FastAPI(title="MedRate API", version="5.0")
+app = FastAPI(title="MedRate API", version="5.1")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -430,7 +498,7 @@ def health() -> Dict[str, Any]:
     uk_n = len(INDEXES["UK"].items)
     return {
         "status": "ok",
-        "version": "5.0",
+        "version": "5.1",
         "medicines_loaded": in_n + us_n + au_n + uk_n,
         "in_loaded": in_n,
         "us_loaded": us_n,
@@ -444,6 +512,10 @@ def health() -> Dict[str, Any]:
             "AU": AU_FILE.name if AU_FILE else None,
             "UK": UK_FILE.name if UK_FILE else None,
         },
+        "available_data_files": sorted(
+            p.name for d in iter_candidate_dirs() for p in d.iterdir()
+            if p.is_file() and p.name.lower().endswith((".csv", ".gz", ".zip"))
+        ),
     }
 
 
