@@ -1,0 +1,37 @@
+name: Update US Medicaid NADAC Prices
+
+on:
+  schedule:
+    # Runs every Monday at 09:00 UTC (2:30 PM IST)
+    - cron: '0 9 * * 1'
+  workflow_dispatch: # Allows manual 1-click run from GitHub Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  update-nadac:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download & validate latest US NADAC CSV
+        run: python update_us_nadac.py
+
+      - name: Commit & push if changed
+        run: |
+          if git diff --quiet us_medicines_clean.csv; then
+            echo "No price changes this week."
+            exit 0
+          fi
+          git config user.name "MedRate Auto-Updater"
+          git config user.email "support@medratehealth.com"
+          git add us_medicines_clean.csv
+          git commit -m "Auto-update US CMS Medicaid NADAC prices"
+          git push
