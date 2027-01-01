@@ -1,471 +1,494 @@
+#!/usr/bin/env python3
 """
-med_api.py — Tri-Country FastAPI Backend for MedRate (India + USA + Australia)
-Loads BOTH:
-  - medicines_clean.csv     (245,960 Indian medicines, INR ₹)
-  - us_medicines_clean.csv  (33,622 real US Medicaid NADAC NDCs, USD $)
+MedRate FastAPI Backend v5.0 — India (INR) · USA (USD) · Australia (AUD) · UK (GBP)
 
-Install once (Windows Command Prompt):
-    py -m pip install fastapi uvicorn pydantic
+Drop into your `midrate` GitHub repo alongside your CSV datasets:
+  - India:     medicines_clean.csv (or IN_CSV env var)
+  - USA:       us_nadac_clean.csv / us_nadac.csv / *nadac*.csv (or US_CSV env var)
+  - Australia: au_pbs_clean.csv / au_pbs.csv / *pbs*.csv (or AU_CSV env var)
+  - UK:        uk_nhs_medicines.csv (or UK_CSV env var)
 
-Run:
-    py med_api.py
-    (Starts on http://127.0.0.1:8000 — keep this window open while using med_finder.html)
+Run locally:
+  uvicorn med_api:app --host 0.0.0.0 --port 8000
+Run on Render:
+  uvicorn med_api:app --host 0.0.0.0 --port $PORT
 """
+
+from __future__ import annotations
 
 import csv
-import difflib
-import gzip
+import os
 import re
 import statistics
-import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-import uvicorn
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent
+
+COUNTRY_META: Dict[str, Dict[str, str]] = {
+    "IN": {"currency": "INR", "data_source": "India Retail MRP"},
+    "US": {"currency": "USD", "data_source": "CMS Medicaid NADAC (Wholesale)"},
+    "AU": {"currency": "AUD", "data_source": "Australia PBS (Avg Script Cost)"},
+    "UK": {"currency": "GBP", "data_source": "UK NHSBSA Drug Tariff Part VIIIA"},
+}
+
+# Cross-country synonym & common typo normalization
+ALIASES: Dict[str, str] = {
+    "acetaminophen": "paracetamol",
+    "paracitamol": "paracetamol",
+    "paracetmol": "paracetamol",
+    "albuterol": "salbutamol",
+    "epinephrine": "adrenaline",
+    "furosemide": "frusemide",
+    "lignocaine": "lidocaine",
+    "dolo 650": "paracetamol 650",
+    "calpol": "paracetamol",
+    "crocin": "paracetamol",
+    "tylenol": "paracetamol",
+    "panadol": "paracetamol",
+    "augmentin": "amoxicillin clavulanic",
+    "pan 40": "pantoprazole 40",
+    "glycomet": "metformin",
+}
+
+FORM_PATTERNS = [
+    ("tablet", r"\b(?:tab|tabs|tablet|tablets)\b"),
+    ("capsule", r"\b(?:cap|caps|capsule|capsules)\b"),
+    ("syrup", r"\b(?:syrup|suspension|solution|drops|liquid|elixir)\b"),
+    ("injection", r"\b(?:inj|injection|vial|ampoule|infusion|prefilled|pre-filled)\b"),
+    ("cream", r"\b(?:cream|ointment|gel|lotion|paste)\b"),
+    ("inhaler", r"\b(?:inhaler|inhalation|respules|rotacap|spray)\b"),
+    ("sachet", r"\b(?:sachet|sachets|powder|granules)\b"),
+]
+
+RELEASE_PATTERNS = [
+    ("er", r"\b(?:er|xr|xl|sr|cr|mr|pr|dr|retard|sustained|extended|modified-release|gastro-resistant|prolonged)\b"),
+]
 
 
-def find_file(filename: str) -> Optional[Path]:
-    """Locate a CSV (or .csv.gz) file reliably on Windows/macOS/Linux/Render."""
-    candidates = [
-        SCRIPT_DIR / filename,
-        SCRIPT_DIR / f"{filename}.gz",
-        SCRIPT_DIR.parent / filename,
-        SCRIPT_DIR.parent / f"{filename}.gz",
-        Path.cwd() / filename,
-        Path.cwd() / f"{filename}.gz",
-        Path.home() / "Downloads" / filename,
-        Path.home() / "Downloads" / f"{filename}.gz",
-        SCRIPT_DIR / f"{filename}.csv",
-        Path.home() / "Downloads" / f"{filename}.csv",
-    ]
+def norm_text(s: str) -> str:
+    t = re.sub(r"[^a-z0-9.+/%\s-]", " ", (s or "").lower())
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def apply_aliases(q: str) -> str:
+    t = norm_text(q)
+    for src, dst in ALIASES.items():
+        if src in t:
+            t = t.replace(src, dst)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def detect_form(text: str) -> str:
+    low = (text or "").lower()
+    for form, pat in FORM_PATTERNS:
+        if re.search(pat, low):
+            return form
+    return "medicine"
+
+
+def detect_release(text: str) -> str:
+    low = (text or "").lower()
+    for rel, pat in RELEASE_PATTERNS:
+        if re.search(pat, low):
+            return rel
+    return "ir"
+
+
+def to_float(val: Any) -> Optional[float]:
+    if val is None:
+        return None
+    s = re.sub(r"[₹$£A,\s]", "", str(val).strip())
+    if not s:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def parse_pack_units(pack_str: str) -> float:
+    s = (pack_str or "").lower()
+    m_mult = re.search(r"(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)", s)
+    if m_mult:
+        return max(1.0, float(m_mult.group(1)) * float(m_mult.group(2)))
+    m = re.search(r"(\d+(?:\.\d+)?)", s)
+    if m:
+        v = float(m.group(1))
+        return v if v > 0 else 1.0
+    return 1.0
+
+
+def build_salt_key(raw_salt: str, brand_name: str = "") -> str:
+    base = raw_salt.strip() if raw_salt and raw_salt.strip() else brand_name
+    key = apply_aliases(base)
+    key = re.sub(r"\b(?:tablets?|capsules?|syrup|suspension|solution|injection|cream|ointment|gel|oral|sugar free)\b", "", key)
+    key = re.sub(r"\s+", " ", key).strip(" -/,")
+    return key or norm_text(brand_name)
+
+
+def pick_col(header_map: Dict[str, str], candidates: Tuple[str, ...]) -> Optional[str]:
     for c in candidates:
-        if c.exists() and c.is_file():
-            return c
+        if c in header_map:
+            return header_map[c]
+    for c in candidates:
+        for norm_h, orig_h in header_map.items():
+            if c in norm_h:
+                return orig_h
     return None
 
 
-# Global INN <-> Country Name Alias Map (works across IN, US, UK, CA, EU)
-GLOBAL_SALT_ALIASES = {
-    "acetaminophen": "paracetamol",
-    "apap": "paracetamol",
-    "tylenol": "paracetamol",
-    "panadol": "paracetamol",
-    "doliprane": "paracetamol",
-    "amoxicillin": "amoxycillin",
-    "albuterol": "salbutamol",
-    "epinephrine": "adrenaline",
-    "lidocaine": "lignocaine",
-    "furosemide": "frusemide",
-    "glyburide": "glibenclamide",
-    "levothyroxine": "thyroxine",
-    "acetylsalicylic": "aspirin",
-    "acetysalicylic": "aspirin",
-    "diclofenac_potassium": "diclofenac",
-    "diclofenac_sodium": "diclofenac",
-    "omeprazol": "omeprazole",
-    "pantoprazol": "pantoprazole",
-    "azithromicin": "azithromycin",
-    "paracitamol": "paracetamol",
-    "paracitmol": "paracetamol",
-    "paracetmol": "paracetamol",
-    "parasetamol": "paracetamol",
-    "paracitamole": "paracetamol",
-    "crocin": "paracetamol",
-    "dolo": "paracetamol",
-    "ibuprofan": "ibuprofen",
-    "cetrizine": "cetirizine",
-    "cetirizin": "cetirizine",
-    "metformine": "metformin",
+def find_csv_file(env_var: str, exact_names: Tuple[str, ...], glob_patterns: Tuple[str, ...]) -> Optional[Path]:
+    env_val = os.getenv(env_var, "").strip()
+    if env_val:
+        p = Path(env_val)
+        if not p.is_absolute():
+            p = BASE_DIR / p
+        if p.exists():
+            return p
+
+    for name in exact_names:
+        for folder in (BASE_DIR, BASE_DIR / "data"):
+            p = folder / name
+            if p.exists():
+                return p
+
+    for pattern in glob_patterns:
+        for folder in (BASE_DIR, BASE_DIR / "data"):
+            if folder.exists():
+                matches = sorted(folder.glob(pattern))
+                if matches:
+                    return matches[0]
+    return None
+
+
+class CountryIndex:
+    def __init__(self, code: str) -> None:
+        self.code = code
+        self.items: List[Dict[str, Any]] = []
+        self.by_salt: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+
+    def add(self, item: Dict[str, Any]) -> None:
+        self.items.append(item)
+        self.by_salt[item["salt_key"]].append(item)
+
+    def finalize(self) -> None:
+        for sk, group in self.by_salt.items():
+            group.sort(key=lambda x: (x["price_per_unit"], x["mrp"]))
+            ppus = [x["price_per_unit"] for x in group if x["price_per_unit"] > 0]
+            med = statistics.median(ppus) if ppus else 0.0
+            for x in group:
+                x["outlier_verify_mrp"] = bool(len(ppus) >= 4 and med > 0 and x["price_per_unit"] < med * 0.25)
+
+    def search(self, query: str, limit: int = 8) -> List[Dict[str, Any]]:
+        q_raw = norm_text(query)
+        q_alias = apply_aliases(query)
+        tokens = [t for t in q_alias.split() if len(t) >= 2]
+        if not q_raw:
+            return []
+
+        scored: List[Tuple[int, float, Dict[str, Any]]] = []
+        seen_brands = set()
+        for it in self.items:
+            bn = it["_brand_norm"]
+            sn = it["_salt_norm"]
+            score = 0
+            if bn == q_raw or sn == q_alias:
+                score = 100
+            elif bn.startswith(q_raw) or sn.startswith(q_alias):
+                score = 80
+            elif q_raw in bn or q_alias in sn:
+                score = 60
+            elif tokens and all(tok in bn or tok in sn for tok in tokens):
+                score = 45
+            if score > 0:
+                dedup_key = (it["brand_name"].lower(), it["salt_key"])
+                if dedup_key in seen_brands:
+                    continue
+                seen_brands.add(dedup_key)
+                scored.append((-score, it["price_per_unit"], it))
+
+        scored.sort(key=lambda x: (x[0], x[1]))
+        out = []
+        for _, _, it in scored[:limit]:
+            out.append(
+                {
+                    "brand_name": it["brand_name"],
+                    "salt_display": it["salt_display"],
+                    "salt_key": it["salt_key"],
+                    "price_per_unit": it["price_per_unit"],
+                    "substitute_count": len(self.by_salt.get(it["salt_key"], [])),
+                }
+            )
+        return out
+
+    def substitutes(self, brand_query: str, limit: int = 40) -> Optional[Dict[str, Any]]:
+        q_raw = norm_text(brand_query)
+        q_alias = apply_aliases(brand_query)
+        tokens = [t for t in q_alias.split() if len(t) >= 2]
+        if not q_raw:
+            return None
+
+        ref_item: Optional[Dict[str, Any]] = None
+        best_score = 0
+        for it in self.items:
+            bn = it["_brand_norm"]
+            sn = it["_salt_norm"]
+            sc = 0
+            if bn == q_raw:
+                sc = 120
+            elif sn == q_alias:
+                sc = 110
+            elif bn.startswith(q_raw):
+                sc = 90
+            elif sn.startswith(q_alias):
+                sc = 85
+            elif q_raw in bn:
+                sc = 70
+            elif q_alias in sn:
+                sc = 65
+            elif tokens and all(tok in bn or tok in sn for tok in tokens):
+                sc = 50
+            if sc > best_score:
+                best_score = sc
+                ref_item = it
+                if sc == 120:
+                    break
+
+        if not ref_item:
+            return None
+
+        salt_key = ref_item["salt_key"]
+        group = list(self.by_salt.get(salt_key, [ref_item]))
+        # Also merge closely matching strength/salt groups if exact salt group has only 1 item
+        if len(group) == 1 and tokens:
+            extra = [
+                it
+                for it in self.items
+                if it["salt_key"] != salt_key and all(tok in it["_salt_norm"] for tok in tokens)
+            ]
+            if extra:
+                group.extend(extra[: limit - 1])
+                group.sort(key=lambda x: (x["price_per_unit"], x["mrp"]))
+
+        ppus = [x["price_per_unit"] for x in group if x["price_per_unit"] > 0 and not x["outlier_verify_mrp"]]
+        median_ppu = round(statistics.median(ppus), 4) if ppus else ref_item["price_per_unit"]
+        ref_ppu = ref_item["price_per_unit"] if ref_item["price_per_unit"] > 0 else median_ppu
+
+        serialized = []
+        for it in group[:limit]:
+            save_pct = 0
+            if ref_ppu > 0:
+                save_pct = round(((ref_ppu - it["price_per_unit"]) / ref_ppu) * 100)
+            serialized.append(
+                {
+                    "brand_name": it["brand_name"],
+                    "manufacturer": it["manufacturer"],
+                    "pack_size": it["pack_size"],
+                    "pack_label": it["pack_label"],
+                    "mrp": it["mrp"],
+                    "price_per_unit": it["price_per_unit"],
+                    "savings_pct": save_pct,
+                    "outlier_verify_mrp": it["outlier_verify_mrp"],
+                }
+            )
+
+        meta = COUNTRY_META[self.code]
+        ref_payload = {
+            "brand_name": ref_item["brand_name"],
+            "manufacturer": ref_item["manufacturer"],
+            "mrp": ref_item["mrp"],
+            "price_per_unit": ref_item["price_per_unit"],
+            "pack_label": ref_item["pack_label"],
+        }
+
+        return {
+            "query": brand_query,
+            "country": self.code,
+            "currency": meta["currency"],
+            "data_source": meta["data_source"],
+            "salt_key": salt_key,
+            "salt_display": ref_item["salt_display"],
+            "matched_salt": ref_item["salt_display"],
+            "form": ref_item["form"],
+            "release_type": ref_item["release_type"],
+            "median_price_per_unit": median_ppu,
+            "total_matches": len(group),
+            "reference": ref_payload,
+            "items": serialized,
+            "alternatives": serialized,
+        }
+
+
+def load_country_csv(path: Optional[Path], country_code: str) -> CountryIndex:
+    idx = CountryIndex(country_code)
+    if not path or not path.exists():
+        return idx
+
+    with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as f:
+        reader = csv.DictReader(f)
+        if not reader.fieldnames:
+            return idx
+        hmap = {re.sub(r"\s+", " ", (h or "").strip().lower()): h for h in reader.fieldnames}
+
+        col_brand = pick_col(hmap, ("brand_name", "medicine", "drug_name", "ndc description", "name", "product"))
+        col_salt = pick_col(hmap, ("salt_name", "salt_display", "salt_key", "active_ingredient", "short_composition1", "generic"))
+        col_salt2 = pick_col(hmap, ("short_composition2",))
+        col_mfg = pick_col(hmap, ("manufacturer", "manufacturer_name", "category", "company", "supplier"))
+        col_pack = pick_col(hmap, ("pack_label", "pack_size_label", "pack_size", "quantity", "max_qty", "pricing unit"))
+        col_mrp = pick_col(hmap, ("price_gbp", "mrp", "price", "avg_price", "average_price", "basic price", "price(₹)"))
+        col_ppu = pick_col(hmap, ("price_per_unit", "nadac per unit", "unit_price", "ppu"))
+        col_form = pick_col(hmap, ("form", "dosage_form"))
+        col_rel = pick_col(hmap, ("release_type",))
+
+        for row in reader:
+            brand = (row.get(col_brand) or "").strip() if col_brand else ""
+            if not brand:
+                continue
+
+            salt_parts = []
+            if col_salt and row.get(col_salt):
+                salt_parts.append(str(row[col_salt]).strip())
+            if col_salt2 and row.get(col_salt2):
+                s2 = str(row[col_salt2]).strip()
+                if s2:
+                    salt_parts.append(s2)
+            salt_display = " + ".join(salt_parts) if salt_parts else brand
+            salt_key = build_salt_key(salt_display, brand)
+
+            pack_label = (row.get(col_pack) or "").strip() if col_pack else "1 unit"
+            pack_units = parse_pack_units(pack_label)
+
+            mrp = to_float(row.get(col_mrp)) if col_mrp else None
+            ppu = to_float(row.get(col_ppu)) if col_ppu else None
+
+            if ppu is None and mrp is not None and mrp > 0:
+                ppu = round(mrp / pack_units, 4)
+            if mrp is None and ppu is not None and ppu > 0:
+                mrp = round(ppu * pack_units, 2)
+            if not ppu or ppu <= 0 or not mrp or mrp <= 0:
+                continue
+
+            mfg = (row.get(col_mfg) or "").strip() if col_mfg else COUNTRY_META[country_code]["data_source"]
+            form = ((row.get(col_form) or "").strip().lower() if col_form else "") or detect_form(brand)
+            rel = ((row.get(col_rel) or "").strip().lower() if col_rel else "") or detect_release(brand)
+
+            idx.add(
+                {
+                    "brand_name": brand,
+                    "salt_display": salt_display,
+                    "salt_key": salt_key,
+                    "manufacturer": mfg or COUNTRY_META[country_code]["data_source"],
+                    "pack_size": int(pack_units) if pack_units.is_integer() else pack_units,
+                    "pack_label": pack_label or str(pack_units),
+                    "mrp": round(mrp, 2),
+                    "price_per_unit": round(ppu, 4),
+                    "form": form,
+                    "release_type": rel,
+                    "outlier_verify_mrp": False,
+                    "_brand_norm": apply_aliases(brand),
+                    "_salt_norm": apply_aliases(salt_display),
+                }
+            )
+
+    idx.finalize()
+    return idx
+
+
+# Discover & load all 4 country datasets on startup
+IN_FILE = find_csv_file("IN_CSV", ("medicines_clean.csv", "in_medicines.csv"), ("*india*.csv", "*medicines_clean*.csv"))
+US_FILE = find_csv_file("US_CSV", ("us_nadac_clean.csv", "us_nadac.csv", "us_medicines.csv"), ("*nadac*.csv", "*us_med*.csv"))
+AU_FILE = find_csv_file("AU_CSV", ("au_pbs_clean.csv", "au_pbs.csv", "au_medicines.csv"), ("*pbs*.csv", "*au_med*.csv"))
+UK_FILE = find_csv_file("UK_CSV", ("uk_nhs_medicines.csv", "uk_medicines.csv"), ("*uk_nhs*.csv", "*uk_med*.csv"))
+
+INDEXES: Dict[str, CountryIndex] = {
+    "IN": load_country_csv(IN_FILE, "IN"),
+    "US": load_country_csv(US_FILE, "US"),
+    "AU": load_country_csv(AU_FILE, "AU"),
+    "UK": load_country_csv(UK_FILE, "UK"),
 }
 
-# Travel Translator Hints (shown alongside matched salt)
-GLOBAL_EQUIVALENTS = {
-    "paracetamol": {
-        "us_ca": "Acetaminophen (e.g., Tylenol / store generic)",
-        "uk_au": "Paracetamol (e.g., Panadol / Calpol)",
-        "eu": "Paracetamol / Doliprane (FR) / Ben-u-ron (DE)",
-    },
-    "amoxycillin": {
-        "us_ca": "Amoxicillin (Rx required)",
-        "uk_au": "Amoxicillin (Rx required)",
-        "eu": "Amoxicillin (Rx required)",
-    },
-    "ibuprofen": {
-        "us_ca": "Ibuprofen (e.g., Advil / Motrin)",
-        "uk_au": "Ibuprofen (e.g., Nurofen)",
-        "eu": "Ibuprofen (e.g., Brufen / Nurofen)",
-    },
-    "salbutamol": {
-        "us_ca": "Albuterol (Rx required)",
-        "uk_au": "Salbutamol (e.g., Ventolin)",
-        "eu": "Salbutamol (e.g., Ventolin)",
-    },
-    "pantoprazole": {
-        "us_ca": "Pantoprazole (e.g., Protonix, Rx)",
-        "uk_au": "Pantoprazole (Rx)",
-        "eu": "Pantoprazole (e.g., Pantoloc)",
-    },
-    "azithromycin": {
-        "us_ca": "Azithromycin (e.g., Z-Pak, Rx)",
-        "uk_au": "Azithromycin (Rx)",
-        "eu": "Azithromycin (Rx)",
-    },
-    "cetirizine": {
-        "us_ca": "Cetirizine (e.g., Zyrtec, OTC)",
-        "uk_au": "Cetirizine (e.g., Piriteze, OTC)",
-        "eu": "Cetirizine (e.g., Zyrtec)",
-    },
-    "metformin": {
-        "us_ca": "Metformin (e.g., Glucophage, Rx)",
-        "uk_au": "Metformin (Rx)",
-        "eu": "Metformin (Rx)",
-    },
-}
-
-app = FastAPI(title="MedRate Global Medicine API (India + USA)", version="3.0.0")
+app = FastAPI(title="MedRate API", version="5.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-class CountryDB:
-    def __init__(self, code: str, currency: str, source_label: str):
-        self.code = code
-        self.currency = currency
-        self.source_label = source_label
-        self.csv_path: Optional[Path] = None
-        self.records: List[dict] = []
-        self.by_group: Dict[tuple, List[dict]] = defaultdict(list)
-        self.group_median: Dict[tuple, float] = {}
-        self.brand_lower_list: List[str] = []
-        self.token_index: Dict[str, List[int]] = defaultdict(list)
-
-    def clear(self):
-        self.records.clear()
-        self.by_group.clear()
-        self.group_median.clear()
-        self.brand_lower_list.clear()
-        self.token_index.clear()
-
-    def load(self, csv_path: Optional[Path]) -> None:
-        self.clear()
-        self.csv_path = csv_path
-        if not csv_path or not csv_path.exists():
-            print(f"[{self.code}] CSV not found — skipping {self.code} dataset.")
-            return
-
-        t0 = time.time()
-        opener = (lambda p: gzip.open(p, "rt", encoding="utf-8-sig", newline="")) if str(csv_path).endswith(".gz") else (lambda p: p.open("r", encoding="utf-8-sig", newline=""))
-        with opener(csv_path) as f:
-            for row in csv.DictReader(f):
-                try:
-                    mrp = float(row.get("mrp", 0) or 0)
-                    ppu = float(row.get("price_per_unit", 0) or 0)
-                    pack_size = float(row.get("pack_size", 1) or 1)
-                except ValueError:
-                    continue
-                if mrp <= 0 or ppu <= 0:
-                    continue
-
-                digits = 4 if self.currency == "USD" and ppu < 0.1 else (3 if self.currency == "USD" else 2)
-                rec = {
-                    "brand_name": row["brand_name"],
-                    "salt_key": row["salt_key"],
-                    "salt_display": row["salt_display"],
-                    "form": row["form"],
-                    "release_type": row["release_type"],
-                    "manufacturer": row.get("manufacturer", ""),
-                    "pack_size": int(pack_size) if pack_size.is_integer() else pack_size,
-                    "pack_label": row.get("pack_label", ""),
-                    "mrp": round(mrp, digits),
-                    "price_per_unit": round(ppu, digits),
-                    "brand_lower": row["brand_name"].lower(),
-                    "salt_lower": row["salt_key"].replace("_", " ").replace("+", " "),
-                    "otc_flag": row.get("otc_flag", ""),
-                    "as_of_date": row.get("as_of_date", ""),
-                    "country": self.code,
-                    "currency": self.currency,
-                }
-                idx = len(self.records)
-                self.records.append(rec)
-                self.brand_lower_list.append(rec["brand_lower"])
-
-                gkey = (rec["salt_key"], rec["form"], rec["release_type"])
-                self.by_group[gkey].append(rec)
-
-                words = set(re.findall(r"[a-z0-9]{2,}", f"{rec['brand_lower']} {rec['salt_lower']}"))
-                for w in words:
-                    self.token_index[w].append(idx)
-
-        for gkey, items in self.by_group.items():
-            items.sort(key=lambda x: x["price_per_unit"])
-            prices = [x["price_per_unit"] for x in items]
-            self.group_median[gkey] = statistics.median(prices) if prices else 0.0
-
-        print(f"[{self.code}] Loaded {len(self.records):,} medicines across {len(self.by_group):,} salt groups from {csv_path.name} in {time.time() - t0:.2f}s.")
-
-
-DBS: Dict[str, CountryDB] = {
-    "IN": CountryDB("IN", "INR", "India MRP"),
-    "US": CountryDB("US", "USD", "US Medicaid NADAC"),
-    "AU": CountryDB("AU", "AUD", "Australia PBS (Jul–Sep 2026)"),
-}
-
-
-def normalize_query(q: str, keep_brand_for_in: bool = True) -> str:
-    q = (q or "").lower().strip()
-    q = re.sub(r"(\d+)\s*(mg|mcg|g|ml)\b", r"\1\2", q)
-    tokens = re.findall(r"[a-z0-9.+]+", q)
-    mapped = []
-    for tok in tokens:
-        if keep_brand_for_in and tok == "dolo":
-            mapped.append(tok)
-        else:
-            mapped.append(GLOBAL_SALT_ALIASES.get(tok, tok))
-    return " ".join(mapped)
-
-
-def get_global_info(salt_key: str) -> Optional[dict]:
-    for base, info in GLOBAL_EQUIVALENTS.items():
-        if base in salt_key:
-            return info
-    return None
-
-
-def pick_db(country: str) -> CountryDB:
-    c = (country or "IN").upper().strip()
-    db = DBS.get(c)
-    if db and db.records:
-        return db
-    # Fallback to IN if requested country isn't loaded
-    if DBS["IN"].records:
-        return DBS["IN"]
-    if DBS["US"].records:
-        return DBS["US"]
-    if DBS["AU"].records:
-        return DBS["AU"]
-    return DBS["IN"]
-
-
-def find_matching_indices(db: CountryDB, query: str, limit: int = 12) -> List[int]:
-    keep_dolo = db.code == "IN"
-    norm = normalize_query(query, keep_brand_for_in=keep_dolo)
-    if not norm:
-        return []
-    tokens = [t for t in re.findall(r"[a-z0-9]{2,}", norm)]
-    if not tokens:
-        return []
-
-    # Exact / prefix brand match shortcut
-    exact_hits = []
-    for idx, bl in enumerate(db.brand_lower_list):
-        if bl == norm:
-            exact_hits.append((200, -db.records[idx]["price_per_unit"], idx))
-        elif bl.startswith(norm):
-            exact_hits.append((120, -db.records[idx]["price_per_unit"], idx))
-    if exact_hits:
-        exact_hits.sort(reverse=True)
-        return [x[2] for x in exact_hits[:limit]]
-
-    # Inverted token index + full fuzzy fallback
-    candidate_sets = []
-    for tok in tokens:
-        hits = db.token_index.get(tok)
-        if not hits:
-            close_keys = difflib.get_close_matches(tok, list(db.token_index.keys()), n=3, cutoff=0.72)
-            merged = []
-            for ck in close_keys:
-                merged.extend(db.token_index[ck])
-            hits = merged
-        if hits:
-            candidate_sets.append(set(hits))
-
-    if not candidate_sets:
-        return []
-
-    intersect = set.intersection(*candidate_sets) if len(candidate_sets) > 1 else candidate_sets[0]
-    pool = intersect if len(intersect) >= 1 else set.union(*candidate_sets)
-
-    scored = []
-    for idx in pool:
-        r = db.records[idx]
-        bl = r["brand_lower"]
-        score = 0
-        if norm == bl:
-            score += 200
-        elif bl.startswith(norm):
-            score += 120
-        elif norm in bl:
-            score += 60
-        for tok in tokens:
-            if tok in bl:
-                score += 15
-            if tok in r["salt_lower"]:
-                score += 12
-        if r["release_type"] == "normal":
-            score += 3
-        scored.append((score, -r["price_per_unit"], idx))
-
-    scored.sort(reverse=True)
-    return [x[2] for x in scored[:limit]]
-
-
-def format_substitutes(db: CountryDB, salt_key: str, form: str, release_type: str, ref_ppu: Optional[float] = None, limit: int = 40) -> dict:
-    gkey = (salt_key, form, release_type)
-    items = db.by_group.get(gkey, [])
-    if not items:
-        return {"count": 0, "items": [], "country": db.code, "currency": db.currency, "data_source": db.source_label}
-
-    median_ppu = db.group_median.get(gkey, items[0]["price_per_unit"])
-    base_ppu = ref_ppu if (ref_ppu and ref_ppu > 0) else median_ppu
-    digits = 4 if db.currency == "USD" and median_ppu < 0.1 else (3 if db.currency == "USD" else 2)
-
-    out = []
-    for r in items[:limit]:
-        ppu = r["price_per_unit"]
-        outlier = False
-        if len(items) >= 5 and median_ppu > 0:
-            if ppu > median_ppu * 3.5 or ppu < median_ppu * 0.12:
-                outlier = True
-        sav_unit = round(base_ppu - ppu, digits)
-        sav_pct = round(((base_ppu - ppu) / base_ppu) * 100, 1) if base_ppu > 0 else 0.0
-        out.append({
-            "brand_name": r["brand_name"],
-            "manufacturer": r["manufacturer"],
-            "pack_size": r["pack_size"],
-            "pack_label": r["pack_label"],
-            "mrp": r["mrp"],
-            "price_per_unit": ppu,
-            "savings_per_unit": sav_unit,
-            "savings_pct": sav_pct,
-            "outlier_verify_mrp": outlier,
-            "otc_flag": r.get("otc_flag", ""),
-        })
-
-    return {
-        "country": db.code,
-        "currency": db.currency,
-        "data_source": db.source_label,
-        "salt_key": salt_key,
-        "salt_display": items[0]["salt_display"],
-        "form": form,
-        "release_type": release_type,
-        "total_matches": len(items),
-        "median_price_per_unit": round(median_ppu, digits),
-        "global_equivalents": get_global_info(salt_key),
-        "items": out,
-    }
-
-
-def load_all_databases(in_path: Optional[Path] = None, us_path: Optional[Path] = None, au_path: Optional[Path] = None) -> None:
-    DBS["IN"].load(in_path if in_path is not None else find_file("medicines_clean.csv"))
-    DBS["US"].load(us_path if us_path is not None else find_file("us_medicines_clean.csv"))
-    DBS["AU"].load(au_path if au_path is not None else find_file("au_medicines_clean.csv"))
-
-
 @app.get("/")
-def health():
-    in_n = len(DBS["IN"].records)
-    us_n = len(DBS["US"].records)
-    au_n = len(DBS["AU"].records)
+def health() -> Dict[str, Any]:
+    in_n = len(INDEXES["IN"].items)
+    us_n = len(INDEXES["US"].items)
+    au_n = len(INDEXES["AU"].items)
+    uk_n = len(INDEXES["UK"].items)
     return {
-        "status": "ok" if (in_n + us_n + au_n) > 0 else "csv_missing",
-        "medicines_loaded": in_n + us_n + au_n,
+        "status": "ok",
+        "version": "5.0",
+        "medicines_loaded": in_n + us_n + au_n + uk_n,
         "in_loaded": in_n,
         "us_loaded": us_n,
         "au_loaded": au_n,
-        "unique_salt_groups": len(DBS["IN"].by_group) + len(DBS["US"].by_group) + len(DBS["AU"].by_group),
-        "countries": [c for c, d in DBS.items() if d.records],
-        "expected_folder": str(SCRIPT_DIR),
+        "uk_loaded": uk_n,
+        "salt_groups": sum(len(idx.by_salt) for idx in INDEXES.values()),
+        "expected_folder": str(BASE_DIR),
+        "sources": {
+            "IN": IN_FILE.name if IN_FILE else None,
+            "US": US_FILE.name if US_FILE else None,
+            "AU": AU_FILE.name if AU_FILE else None,
+            "UK": UK_FILE.name if UK_FILE else None,
+        },
     }
 
 
 @app.get("/api/search")
-def search(
-    q: str = Query(..., min_length=2),
+def api_search(
+    q: str = Query(..., min_length=1),
     country: str = Query("IN"),
-    limit: int = Query(12, ge=1, le=50),
-):
-    db = pick_db(country)
-    indices = find_matching_indices(db, q, limit=limit)
-    results = []
-    for idx in indices:
-        r = db.records[idx]
-        gkey = (r["salt_key"], r["form"], r["release_type"])
-        results.append({
-            "brand_name": r["brand_name"],
-            "salt_key": r["salt_key"],
-            "salt_display": r["salt_display"],
-            "form": r["form"],
-            "release_type": r["release_type"],
-            "manufacturer": r["manufacturer"],
-            "pack_size": r["pack_size"],
-            "pack_label": r["pack_label"],
-            "mrp": r["mrp"],
-            "price_per_unit": r["price_per_unit"],
-            "currency": db.currency,
-            "country": db.code,
-            "substitute_count": len(db.by_group.get(gkey, [])),
-        })
+    limit: int = Query(8, ge=1, le=50),
+) -> Dict[str, Any]:
+    cc = country.upper()
+    if cc not in INDEXES or not INDEXES[cc].items:
+        cc = "IN"
     return {
         "query": q,
-        "country": db.code,
-        "currency": db.currency,
-        "normalized_query": normalize_query(q, keep_brand_for_in=(db.code == "IN")),
-        "results": results,
+        "country": cc,
+        "currency": COUNTRY_META[cc]["currency"],
+        "results": INDEXES[cc].search(q, limit=limit),
     }
 
 
 @app.get("/api/substitutes")
-def substitutes(
-    brand: Optional[str] = None,
-    salt_key: Optional[str] = None,
-    form: Optional[str] = None,
-    release_type: Optional[str] = None,
+def api_substitutes(
+    brand: str = Query(..., min_length=1),
     country: str = Query("IN"),
-    limit: int = Query(40, ge=1, le=150),
-):
-    db = pick_db(country)
-    ref_record = None
-    if brand:
-        hits = find_matching_indices(db, brand, limit=1)
-        if not hits:
-            raise HTTPException(status_code=404, detail=f"No medicine found matching '{brand}' in {db.code}")
-        ref_record = db.records[hits[0]]
-        salt_key = ref_record["salt_key"]
-        form = ref_record["form"]
-        release_type = ref_record["release_type"]
-
-    if not (salt_key and form and release_type):
-        raise HTTPException(status_code=400, detail="Provide either ?brand=... or ?salt_key=...&form=...&release_type=...")
-
-    ref_ppu = ref_record["price_per_unit"] if ref_record else None
-    data = format_substitutes(db, salt_key, form, release_type, ref_ppu=ref_ppu, limit=limit)
-    if ref_record:
-        data["reference"] = {
-            "brand_name": ref_record["brand_name"],
-            "manufacturer": ref_record["manufacturer"],
-            "pack_label": ref_record["pack_label"],
-            "mrp": ref_record["mrp"],
-            "price_per_unit": ref_record["price_per_unit"],
+    limit: int = Query(40, ge=1, le=100),
+) -> Dict[str, Any]:
+    cc = country.upper()
+    if cc not in INDEXES or not INDEXES[cc].items:
+        cc = "IN"
+    res = INDEXES[cc].substitutes(brand, limit=limit)
+    if not res:
+        return {
+            "query": brand,
+            "country": cc,
+            "currency": COUNTRY_META[cc]["currency"],
+            "data_source": COUNTRY_META[cc]["data_source"],
+            "salt_key": "",
+            "salt_display": brand,
+            "matched_salt": brand,
+            "form": "medicine",
+            "release_type": "ir",
+            "median_price_per_unit": 0,
+            "total_matches": 0,
+            "reference": None,
+            "items": [],
+            "alternatives": [],
         }
-    return data
-
-
-@app.on_event("startup")
-def _startup():
-    load_all_databases()
-
-
-if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8000, reload=False)
+    return res
