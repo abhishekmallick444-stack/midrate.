@@ -71,7 +71,7 @@ RELEASE_PATTERNS = [
 
 
 def norm_text(s: str) -> str:
-    t = re.sub(r"[^a-z0-9.+/%\s-]", " ", (s or "").lower())
+    t = re.sub(r"[^a-z0-9.+/%\s]", " ", (s or "").lower())
     return re.sub(r"\s+", " ", t).strip()
 
 
@@ -270,6 +270,7 @@ class CountryIndex:
     def substitutes(self, brand_query: str, limit: int = 40) -> Optional[Dict[str, Any]]:
         q_raw = norm_text(brand_query)
         q_alias = apply_aliases(brand_query)
+        raw_tokens = [t for t in q_raw.split() if len(t) >= 2 and t not in ("tablet", "tablets", "tab", "capsule", "cap", "syrup", "mg", "ml")]
         tokens = [t for t in q_alias.split() if len(t) >= 2]
         if not q_raw:
             return None
@@ -281,23 +282,25 @@ class CountryIndex:
             sn = it["_salt_norm"]
             sc = 0
             if bn == q_raw:
-                sc = 120
-            elif sn == q_alias:
-                sc = 110
+                sc = 140
             elif bn.startswith(q_raw):
+                sc = 125
+            elif raw_tokens and all(tok in bn for tok in raw_tokens):
+                sc = 115
+            elif q_raw in bn:
+                sc = 105
+            elif sn == q_alias:
                 sc = 90
             elif sn.startswith(q_alias):
-                sc = 85
-            elif q_raw in bn:
-                sc = 70
+                sc = 80
             elif q_alias in sn:
-                sc = 65
+                sc = 70
             elif tokens and all(tok in bn or tok in sn for tok in tokens):
                 sc = 50
             if sc > best_score:
                 best_score = sc
                 ref_item = it
-                if sc == 120:
+                if sc == 140:
                     break
 
         if not ref_item:
