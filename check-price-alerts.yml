@@ -1,0 +1,46 @@
+name: Weekly Price-Drop & Recall Alerts
+
+on:
+  schedule:
+    # Runs every Thursday at 07:00 UTC (after weekly US CMS NADAC update)
+    - cron: '0 7 * * 4'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-alerts-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run price-drop & official FDA recall checker
+        env:
+          MIN_DROP_PERCENT: '5.0'
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+        run: python check_price_drops_and_recalls.py
+
+      - name: Commit updated alerts_digest.json
+        run: |
+          if [ -f alerts_digest.json ]; then
+            git config user.name "medrate-alerts-bot"
+            git config user.email "support@medratehealth.com"
+            git add alerts_digest.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Update weekly price-drop & FDA recall alerts digest"
+              git push
+            else
+              echo "No changes to alerts_digest.json"
+            fi
+          fi
